@@ -65,6 +65,26 @@ class SectionsAdapter(
 
     fun sectionAt(adapterPos: Int): Section = playlist.sections[adapterPos - HEADER_COUNT]
 
+    /** 今日单词打卡进度 (已完成数, 总数) */
+    fun wordProgressToday(): Pair<Int, Int> {
+        val dayKey = ClockGuard.day()
+        val (allWords, dailyCount) = LearningLibrary.loadOnlineWords(Store.cachedLearningJson)
+        val queue = Extras.ensureTodayWordQueue(allWords, dailyCount, dayKey)
+        val answered = Extras.wordAnswered(dayKey)
+        val doneCnt = queue.count { it in answered }
+        return doneCnt to queue.size
+    }
+
+    /** 今日汉字打卡进度 (已完成数, 总数) */
+    fun hanziProgressToday(): Pair<Int, Int> {
+        val dayKey = ClockGuard.day()
+        val allHanzi = LearningLibrary.loadHanziCards(Extras.learning())
+        val queue = Extras.ensureTodayHanziQueue(allHanzi, WordCheckInMath.DEFAULT_DAILY_COUNT, dayKey)
+        val answered = Extras.hanziAnswered(dayKey)
+        val doneCnt = queue.count { it in answered }
+        return doneCnt to queue.size
+    }
+
     /** 今日单词打卡是否已完成（FR-35 并列门禁） */
     fun wordDoneToday(): Boolean {
         val (allWords, dailyCount) = LearningLibrary.loadOnlineWords(Store.cachedLearningJson)
@@ -98,6 +118,18 @@ class SectionsAdapter(
     }
 
     fun gateTotal(): Int = playlist.gateSections.sumOf { it.items.size }
+
+    fun completedGateVideos(): List<com.family.curated.data.DailyLogMath.VideoEntry> {
+        val out = ArrayList<com.family.curated.data.DailyLogMath.VideoEntry>()
+        for (sec in playlist.gateSections) {
+            for (item in sec.items) {
+                if (Store.isDoneToday(item.key())) {
+                    out.add(com.family.curated.data.DailyLogMath.VideoEntry(item.key(), item.title))
+                }
+            }
+        }
+        return out
+    }
 
     override fun getItemCount(): Int = playlist.sections.size + HEADER_COUNT
 

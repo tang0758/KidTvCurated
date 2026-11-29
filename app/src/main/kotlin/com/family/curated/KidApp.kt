@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import com.family.curated.data.AppGuard
+import com.family.curated.data.DailyLogStore
 import com.family.curated.data.Diag
 import com.family.curated.data.Extras
 import com.family.curated.data.ExtWatchTracker
@@ -186,6 +187,7 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
         super.onCreate()
         Store.init(this)
         Extras.init(this)
+        DailyLogStore.init(this)
         // 诊断日志要在最早期就绪：崩溃兜底与后面的初始化都要用它（OPT-17）
         Diag.init(this)
         installCrashHandler()
@@ -195,6 +197,8 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
         // 冷启动先把 NAS 备份里的「用量」静默合回来 —— 只会变大，不存在被滥用的方向。
         // 打卡与进度不在这里动：那可能是家长刚故意清空的，要问过才恢复（OPT-09）。
         PlaylistSync.submit { StateBackup.autoMergeUsage() }
+        DailyLogStore.backfillFromLocal()
+        DailyLogStore.pullMergeAsync()
         com.family.curated.data.PairingServer.start()
         handler.postDelayed(tick, 1200)
     }

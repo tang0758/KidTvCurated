@@ -12,7 +12,9 @@ import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.family.curated.data.CardMastery
+import com.family.curated.data.CardType
 import com.family.curated.data.ClockGuard
+import com.family.curated.data.DailyLogStore
 import com.family.curated.data.Extras
 import com.family.curated.data.KioskKeys
 import com.family.curated.data.LearningCard
@@ -125,18 +127,42 @@ class WordCheckInActivity : AppCompatActivity() {
             val byId = allHanzi.associateBy { LearningMath.cardId(it) }
             val resolved = ids.mapNotNull { byId[it] }
             val answered = Extras.hanziAnswered(dayKey)
-            queue = resolved
             val firstUnanswered = resolved.indexOfFirst { LearningMath.cardId(it) !in answered }
-            idx = if (firstUnanswered >= 0) firstUnanswered else 0
+            if (firstUnanswered >= 0) {
+                queue = resolved
+                idx = firstUnanswered
+            } else {
+                // 今日打卡已完成，再次进入自动按最新记忆状态抽取新一轮（不覆盖今日已完成门禁）
+                val fresh = WordCheckInMath.pickDailyWords(
+                    allHanzi, Extras.allWordMemories(), dayKey,
+                    WordCheckInMath.DEFAULT_DAILY_COUNT,
+                    seed = System.currentTimeMillis(),
+                    targetType = CardType.TEXT
+                )
+                queue = if (fresh.isNotEmpty()) fresh else resolved
+                idx = 0
+            }
         } else {
             val (allWords, dailyCount) = LearningLibrary.loadOnlineWords(Store.cachedLearningJson)
             val ids = Extras.ensureTodayWordQueue(allWords, dailyCount, dayKey)
             val byId = allWords.associateBy { LearningMath.cardId(it) }
             val resolved = ids.mapNotNull { byId[it] }
             val answered = Extras.wordAnswered(dayKey)
-            queue = resolved
             val firstUnanswered = resolved.indexOfFirst { LearningMath.cardId(it) !in answered }
-            idx = if (firstUnanswered >= 0) firstUnanswered else 0
+            if (firstUnanswered >= 0) {
+                queue = resolved
+                idx = firstUnanswered
+            } else {
+                // 今日打卡已完成，再次进入自动按最新记忆状态抽取新一轮（不覆盖今日已完成门禁）
+                val fresh = WordCheckInMath.pickDailyWords(
+                    allWords, Extras.allWordMemories(), dayKey,
+                    dailyCount,
+                    seed = System.currentTimeMillis(),
+                    targetType = CardType.WORD
+                )
+                queue = if (fresh.isNotEmpty()) fresh else resolved
+                idx = 0
+            }
         }
     }
 
@@ -385,9 +411,11 @@ class WordCheckInActivity : AppCompatActivity() {
         sessionChoices[cid] = action
         if (isHanziMode) {
             Extras.markHanziAnswered(cid, dayKey)
+            DailyLogStore.recordHanziAnswer(dayKey, cid, card.title, action)
             StateBackup.exportAsync("hanzi_checkin") {}
         } else {
             Extras.markWordAnswered(cid, dayKey)
+            DailyLogStore.recordWordAnswer(dayKey, cid, card.title, action)
             StateBackup.exportAsync("word_checkin") {}
         }
 
@@ -402,10 +430,13 @@ class WordCheckInActivity : AppCompatActivity() {
     private fun showSummary() {
         releasePlayer()
         val now = ClockGuard.now()
+        val dayKey = ClockGuard.day(now)
         if (isHanziMode) {
             Extras.markHanziCheckIn(now)
+            DailyLogStore.recordHanziDone(dayKey)
         } else {
             Extras.markWordCheckIn(now)
+            DailyLogStore.recordWordDone(dayKey)
         }
         val knowCnt = sessionChoices.values.count {
             it == WordCheckInMath.Action.KNOW || it == WordCheckInMath.Action.GRADUATE

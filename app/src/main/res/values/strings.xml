@@ -286,7 +286,7 @@
     <string name="word_btn_prev">‹ 上一词</string>
     <string name="word_stage_new">新词</string>
     <string name="word_stage_learning">💔 重点复习</string>
-    <string name="word_stage_review">💗 认识 %1$d/5</string>
+    <string name="word_stage_review">💗 认识 %1$d/4</string>
     <string name="word_stage_graduated">🉐 已熟记</string>
     <string name="word_graduate_confirm_title">确认熟记「%1$s」？</string>
     <string name="word_graduate_confirm_msg">选「不再显示」后，这个单词以后不会再出现在每日打卡里。</string>
@@ -296,7 +296,7 @@
     <string name="word_summary_stats">今天学完 %1$d 个单词 · 认识 %2$d 个 · 重点复习 %3$d 个</string>
     <string name="word_summary_streak">🔥 已连续坚持 %1$d 天</string>
     <string name="word_summary_go_home">去挑动画片 ›</string>
-    <string name="word_hint_keys">点击「看图」可看图片提示 · 选「认识」满5次后自动不再显示，或点「不再显示」</string>
+    <string name="word_hint_keys">点击「看图」可看图片提示 · 选「认识」满4次后自动不再显示，或点「不再显示」</string>
     <string name="word_no_image">这个单词暂无配图</string>
     <string name="word_done_toast">太棒了！今日 %1$d 个单词打卡完成！</string>
     <string name="word_empty_toast">暂无单词可打卡，已自动解锁</string>
@@ -372,6 +372,76 @@
     <string name="study_recent_empty">近 7 天还没有新标为「已认识」的卡片</string>
     <string name="study_more_hint">… 还有 %1$d 项，可在手机 8765 网页端「学情反馈」查看全部明细</string>
     <string name="study_report_footer">按遥控器「返回」键回到家长控制 · 手机打开 8765 网页端可筛选和导出完整学情明细</string>
+
+    <!-- ==================== 每日学习记录 ==================== -->
+    <string name="set_daily_log">每日学习记录</string>
+    <string name="set_daily_log_desc">按天查看英语/汉字认识与不认识明细、必看视频、诗画标记及未学习天数</string>
+    <string name="daily_log_title">每日学习记录</string>
+    <string name="daily_log_summary_badge">近 30 天：全完成 %1$d 天 · 部分 %2$d 天 · 未学习 %3$d 天</string>
+    <string name="daily_log_status_complete">✅ 全部完成</string>
+    <string name="daily_log_status_partial">🟡 部分完成</string>
+    <string name="daily_log_status_none">⬜ 未学习</string>
+    <string name="daily_log_watch_min">看片 %1$d 分钟</string>
+    <string name="daily_log_watch_none">未看片</string>
+    <string name="daily_log_empty_day">这一天没有学习记录（未完成英语打卡、汉字打卡或必看视频）。</string>
+    <string name="daily_log_sec_video">📺 必看视频（%1$d 个）</string>
+    <string name="daily_log_sec_video_done">📺 必看视频（%1$d 个 · 已完成）</string>
+    <string name="daily_log_sec_word">🔤 英语打卡（%1$d 词）</string>
+    <string name="daily_log_sec_word_done">🔤 英语打卡（%1$d 词 · 已完成）</string>
+    <string name="daily_log_sec_hanzi">✍️ 汉字打卡（%1$d 字）</string>
+    <string name="daily_log_sec_hanzi_done">✍️ 汉字打卡（%1$d 字 · 已完成）</string>
+    <string name="daily_log_sec_corner">📜 唐诗 / 🎨 名画（%1$d 项）</string>
+    <string name="daily_log_corner_poem_row">唐诗：%1$s</string>
+    <string name="daily_log_corner_art_row">名画：%1$s</string>
+    <string name="daily_log_know_row">💗 认识（%1$d）：%2$s</string>
+    <string name="daily_log_unknown_row">💔 不认识（%1$d）：%2$s</string>
+    <string name="daily_log_none_item">当天暂无记录</string>
+    <string name="daily_log_meta_counts">英 %1$d · 汉 %2$d · 视 %3$d · 片 %4$d分</string>
+    <string name="daily_log_meta_watch_only">无学习 · 看片 %1$d 分钟</string>
+    <string name="daily_log_meta_none">无学习 · 未看片</string>
+    <string name="daily_log_footer">上下键切换日期 · 手机打开 8765 网页端「学情反馈」可按月翻看全年每日记录</string>
+
+    <!-- ==================== 首页状态栏 ==================== -->
+    <string name="home_stat_video_label">必看视频</string>
+    <string name="home_stat_word_label">英文打卡</string>
+    <string name="home_stat_hanzi_label">中文打卡</string>
+    <string name="home_stat_time_label">今日</string>
+    <string name="home_stat_ratio">%1$d/%2$d</string>
+    <string name="home_stat_ratio_done">✓ %1$d/%2$d</string>
+    <string name="home_stat_time_limit">%1$d/%2$d 分钟</string>
+    <string name="home_stat_time_limit_bonus">%1$d/%2$d 分钟（+%3$d）</string>
+    <string name="home_stat_time_open">%1$d 分钟</string>
+
+    <!-- ==================== 统一学习报告中心 ==================== -->
+    <string name="main_btn_report">学习报告</string>
+    <string name="set_report_hub">学习报告</string>
+    <string name="set_report_hub_desc">集中查看每日学习记录、四类学情总览与本周看片周报（首页也可免密直达）</string>
+    <string name="report_hub_title">学习报告</string>
+    <string name="report_tab_daily">每日记录</string>
+    <string name="report_tab_study">学情总览</string>
+    <string name="report_tab_week">看片周报</string>
+    <string name="report_hub_footer">左右键切换页签 · 下键进入日期列表 · 返回键回到首页</string>
+    <string name="week_chart_title">每天看了多久</string>
+    <string name="week_legend_app">小剧场</string>
+    <string name="week_legend_ext">第三方应用</string>
+    <string name="week_card_checkin">打卡</string>
+    <string name="week_card_findings">这周的小发现</string>
+    <string name="week_badge_empty">%1$s · 本周还没有记录</string>
+    <string name="week_badge_total">%1$s · 本周 %2$s</string>
+    <string name="week_hint_max">纵轴最高 %1$s</string>
+    <string name="week_hint_limit">虚线是每天上限 %1$d 分钟</string>
+    <string name="week_hint_avg">平均 %1$s/天</string>
+    <string name="week_hint_ext">第三方应用 %1$s（按使用时长估算）</string>
+    <string name="week_streak_days">连续 %1$d 天</string>
+    <string name="week_streak_line1">最长连击 %1$d 天 · 本周盖章 %2$d 天</string>
+    <string name="week_streak_line2">累计打卡 %1$d 天 · 累计看完 %2$d 个视频</string>
+    <string name="week_streak_line3">本周看完 %1$d 个</string>
+    <string name="week_repeat_empty">反复看：这周还没有同一部看两天的记录</string>
+    <string name="week_repeat_item">%1$s（%2$d 天）</string>
+    <string name="week_repeat_prefix">反复看：%1$s</string>
+    <string name="week_half_empty">看到一半：没有中途退出的片子</string>
+    <string name="week_half_item">· %1$s 只看到 %2$d%%</string>
+    <string name="week_half_prefix">看到一半：\n%1$s</string>
 
     <!-- ==================== 播放器底部选项栏 ==================== -->
     <string name="player_speed_label">倍速 %1$s</string>

@@ -9,10 +9,10 @@ import kotlin.random.Random
 object WordCheckInMath {
 
     const val DEFAULT_DAILY_COUNT = 10
-    const val GRADUATE_STAGE = 5
+    const val GRADUATE_STAGE = 4
 
-    /** 艾宾浩斯间隔天数表：阶段 1..4 分别隔 1, 2, 4, 7 天返场，第 5 次通过毕业（不再显示） */
-    private val STAGE_INTERVAL_DAYS = intArrayOf(1, 1, 2, 4, 7, 3650)
+    /** 改良艾宾浩斯间隔天数表：阶段 1..3 分别隔 2, 4, 7 天返场，第 4 次通过毕业（不再显示）；阶段 0（不认识）隔 1 天返场 */
+    private val STAGE_INTERVAL_DAYS = intArrayOf(1, 2, 4, 7, 3650)
 
     enum class Action { KNOW, UNKNOWN, GRADUATE }
 
@@ -62,11 +62,12 @@ object WordCheckInMath {
     }
 
     /**
-     * 按艾宾浩斯遗忘曲线挑选当日打卡单词：
+     * 按改良艾宾浩斯遗忘曲线挑选当日打卡单词：
      *  1. 💔 不认识 / Stage 0 且已到期（或曾标记 LEARNING）最优先复习
-     *  2. 💗 认识阶梯 1..4 已到期词（dueDayNum <= todayDayNum），复习总名额最多占 count - 3（留给新词）
+     *  2. 💗 认识阶梯 1..3 已到期词（dueDayNum <= todayDayNum），复习总名额最多占 40%（10 词时最多 4 个，至少留 6 个给新词）
      *  3. 未学过的新词（isNew）
-     *  4. 若仍不足 count，先从未到期的 Stage 1..4 按到期日从近到远补齐；只有全库都「🉐 不再显示」时才兜底抽温习，不卡死门禁
+     *  4. 若仍不足 count，再放开复习名额 / 从未到期的 Stage 1..3 按到期日从近到远补齐；只有全库都「🉐 不再显示」时才兜底抽温习，不卡死门禁
+     *  5. 最终按当日 seed 确定性打乱穿插出场，避免老词永远固定排在最前面
      */
     fun pickDailyWords(
         allWords: List<LearningCard>,
@@ -131,8 +132,8 @@ object WordCheckInMath {
             return false
         }
 
-        // 若有新词可用，给复习词设上限以保证每天都有新词推进（至少留 3 个或 30% 名额给新词）
-        val reserveForNew = if (newWords.isNotEmpty() && count >= 4) (count * 3 / 10).coerceAtLeast(3) else 0
+        // 若有新词可用，给复习词设上限以保证每天都有充足新词推进（至少留 60%，10 词时留 6 个新词）
+        val reserveForNew = if (newWords.isNotEmpty() && count >= 2) ((count * 6 + 9) / 10).coerceAtMost(count - 1) else 0
         val reviewCap = (count - reserveForNew).coerceAtLeast(1)
 
         for (c in unknownDue) {
@@ -165,6 +166,8 @@ object WordCheckInMath {
             if (picked.size >= count) break
             tryAdd(c)
         }
+        // 按当日 seed 确定性打乱，让新词与复习词穿插出场
+        if (picked.size > 1) picked.shuffle(rng)
         return picked
     }
 

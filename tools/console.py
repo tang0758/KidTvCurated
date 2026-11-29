@@ -479,11 +479,134 @@ def _fmt_ts_ms(ts_ms: int) -> str:
         return ""
 
 
+def compute_daily_log(
+    daily_log_obj: dict | None,
+    state_obj: dict | None = None,
+    now_ms: int | None = None,
+) -> dict:
+    """汇总每日学习记录（data:curated/daily_log.json + state.json 观看时长兜底）。"""
+    now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+    today_date = datetime.datetime.fromtimestamp(now_ms / 1000.0, tz=_TZ_CN).date()
+    today_str = today_date.strftime("%Y-%m-%d")
+
+    raw_days = (daily_log_obj or {}).get("days")
+    if not isinstance(raw_days, dict):
+        raw_days = {}
+    updated_at = int((daily_log_obj or {}).get("updatedAt") or 0)
+    longs = (state_obj or {}).get("longs") or {}
+
+    def _norm_cards(arr) -> list[dict]:
+        out = []
+        if not isinstance(arr, list):
+            return out
+        for it in arr:
+            if not isinstance(it, dict):
+                continue
+            title = str(it.get("title") or "").strip()
+            if not title:
+                continue
+            out.append({
+                "id": str(it.get("id") or ""),
+                "title": title,
+                "outcome": str(it.get("outcome") or ""),
+            })
+        return out
+
+    def _norm_videos(arr) -> list[dict]:
+        out = []
+        if not isinstance(arr, list):
+            return out
+        for it in arr:
+            if not isinstance(it, dict):
+                continue
+            title = str(it.get("title") or "").strip()
+            if not title:
+                continue
+            out.append({
+                "key": str(it.get("key") or ""),
+                "title": title,
+            })
+        return out
+
+    def _build_day(day_key: str, raw: dict | None) -> dict:
+        r = raw if isinstance(raw, dict) else {}
+        words = _norm_cards(r.get("words"))
+        hanzi = _norm_cards(r.get("hanzi"))
+        videos = _norm_videos(r.get("videos"))
+        poems = _norm_cards(r.get("poems"))
+        arts = _norm_cards(r.get("arts"))
+        word_done = bool(r.get("wordDone"))
+        hanzi_done = bool(r.get("hanziDone"))
+        video_done = bool(r.get("videoDone"))
+        watch_ms = max(
+            int(r.get("watchMs") or 0),
+            int(longs.get(f"watch_{day_key}") or 0),
+        )
+        has_activity = bool(
+            words or hanzi or videos or poems or arts or word_done or hanzi_done or video_done
+        )
+        if word_done and hanzi_done and video_done:
+            status = "complete"
+        elif has_activity:
+            status = "partial"
+        else:
+            status = "none"
+        return {
+            "day": day_key,
+            "status": status,
+            "words": words,
+            "hanzi": hanzi,
+            "videos": videos,
+            "poems": poems,
+            "arts": arts,
+            "wordDone": word_done,
+            "hanziDone": hanzi_done,
+            "videoDone": video_done,
+            "watchMs": watch_ms,
+            "watchMin": int(watch_ms // 60000),
+        }
+
+    days_map: dict[str, dict] = {}
+    for d, raw in raw_days.items():
+        if isinstance(d, str) and len(d) == 10:
+            days_map[d] = _build_day(d, raw)
+    # 同步补充 state.json 中有看片时长但无学习记录的日期，方便日历里也能看到看片分钟数
+    for k in longs.keys():
+        if isinstance(k, str) and k.startswith("watch_") and len(k) == 16:
+            d = k[6:]
+            if d not in days_map:
+                days_map[d] = _build_day(d, None)
+
+    recent30 = []
+    c_cnt = p_cnt = n_cnt = 0
+    for i in range(30):
+        d = (today_date - datetime.timedelta(days=i)).strftime("%Y-%m-%d")
+        rec = days_map.get(d) or _build_day(d, None)
+        days_map[d] = rec
+        recent30.append(rec)
+        if rec["status"] == "complete":
+            c_cnt += 1
+        elif rec["status"] == "partial":
+            p_cnt += 1
+        else:
+            n_cnt += 1
+
+    return {
+        "today": today_str,
+        "updatedAt": updated_at,
+        "updatedAtText": _fmt_ts_ms(updated_at),
+        "stats30": {"complete": c_cnt, "partial": p_cnt, "none": n_cnt},
+        "recent30": recent30,
+        "days": days_map,
+    }
+
+
 def compute_learning_report(
     tv_obj: dict | None,
     learning_obj: dict | None,
     state_obj: dict | None,
     now_ms: int | None = None,
+    daily_log_obj: dict | None = None,
 ) -> dict:
     """汇总四类学情掌握度、薄弱项与近 7 天新掌握（与电视端 StudyReportMath 口径一致）。"""
     now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
@@ -525,7 +648,7 @@ def compute_learning_report(
             lstage = int(longs.get(f"lstage_{cid}") or 0)
             ldue = int(longs.get(f"ldue_{cid}") or 0)
 
-            if ltag == 1 or lstage >= 5:
+            if ltag == 1 or lstage >= 4:
                 status = "mastered"
                 m_cnt += 1
             elif ltag == -1:
@@ -594,6 +717,7 @@ def compute_learning_report(
         "weakItems": weak_items,
         "recentMastered": recent_mastered,
         "items": all_items,
+        "dailyLog": compute_daily_log(daily_log_obj, state_obj, now_ms),
     }
 
 
@@ -614,7 +738,8 @@ def read_learning_report(cfg: dict) -> dict:
         tv_obj = _read_json(p)
         learning_obj = _read_json(parent + "/learning.json")
         state_obj = _read_json(parent + "/state.json")
-        return compute_learning_report(tv_obj, learning_obj, state_obj)
+        daily_log_obj = _read_json(parent + "/daily_log.json")
+        return compute_learning_report(tv_obj, learning_obj, state_obj, daily_log_obj=daily_log_obj)
     finally:
         c.close()
 

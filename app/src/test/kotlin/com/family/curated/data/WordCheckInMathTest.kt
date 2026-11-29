@@ -11,37 +11,35 @@ class WordCheckInMathTest {
         LearningCard(type = CardType.WORD, title = name, id = id)
 
     @Test
-    fun `nextMemory follows Ebbinghaus 1-2-4-7 and graduates at stage 5`() {
+    fun `nextMemory follows Ebbinghaus 2-4-7 and graduates at stage 4`() {
         val today = "2026-11-18"
         val r1 = WordCheckInMath.nextMemory(0, WordCheckInMath.Action.KNOW, today)
         assertEquals(1, r1.nextStage)
-        assertEquals(20261119L, r1.nextDueDayNum)
+        assertEquals(20261120L, r1.nextDueDayNum)
         assertEquals(CardMastery.UNMARKED, r1.nextMastery)
 
         val r2 = WordCheckInMath.nextMemory(1, WordCheckInMath.Action.KNOW, today)
         assertEquals(2, r2.nextStage)
-        assertEquals(20261120L, r2.nextDueDayNum)
+        assertEquals(20261122L, r2.nextDueDayNum)
+        assertEquals(CardMastery.UNMARKED, r2.nextMastery)
 
         val r3 = WordCheckInMath.nextMemory(2, WordCheckInMath.Action.KNOW, today)
         assertEquals(3, r3.nextStage)
-        assertEquals(20261122L, r3.nextDueDayNum)
+        assertEquals(20261125L, r3.nextDueDayNum)
+        assertEquals(CardMastery.UNMARKED, r3.nextMastery)
 
         val r4 = WordCheckInMath.nextMemory(3, WordCheckInMath.Action.KNOW, today)
         assertEquals(4, r4.nextStage)
-        assertEquals(20261125L, r4.nextDueDayNum)
-
-        val r5 = WordCheckInMath.nextMemory(4, WordCheckInMath.Action.KNOW, today)
-        assertEquals(5, r5.nextStage)
-        assertEquals(CardMastery.MASTERED, r5.nextMastery)
+        assertEquals(CardMastery.MASTERED, r4.nextMastery)
     }
 
     @Test
     fun `nextMemory steps back 2 stages on UNKNOWN and marks LEARNING`() {
         val today = "2026-11-18"
-        val rFrom4 = WordCheckInMath.nextMemory(4, WordCheckInMath.Action.UNKNOWN, today)
-        assertEquals(2, rFrom4.nextStage)
-        assertEquals(20261119L, rFrom4.nextDueDayNum)
-        assertEquals(CardMastery.LEARNING, rFrom4.nextMastery)
+        val rFrom3 = WordCheckInMath.nextMemory(3, WordCheckInMath.Action.UNKNOWN, today)
+        assertEquals(1, rFrom3.nextStage)
+        assertEquals(20261119L, rFrom3.nextDueDayNum)
+        assertEquals(CardMastery.LEARNING, rFrom3.nextMastery)
 
         val rFrom1 = WordCheckInMath.nextMemory(1, WordCheckInMath.Action.UNKNOWN, today)
         assertEquals(0, rFrom1.nextStage)
@@ -57,19 +55,19 @@ class WordCheckInMathTest {
     }
 
     @Test
-    fun `pickDailyWords excludes graduated and reserves quota for new words`() {
+    fun `pickDailyWords excludes graduated and reserves 60 percent quota for new words`() {
         val today = "2026-11-18"
-        val cards = (1..14).map { w("w$it") }
+        val cards = (1..16).map { w("w$it") }
         val mem = mutableMapOf<String, WordCheckInMath.MemoryState>()
-        // w1..w2: 毕业（不再显示）
-        mem["word_w1"] = WordCheckInMath.MemoryState(stage = 5, dueDayNum = 20300101L, mastery = CardMastery.MASTERED)
-        mem["word_w2"] = WordCheckInMath.MemoryState(stage = 5, dueDayNum = 20300101L, mastery = CardMastery.MASTERED)
+        // w1..w2: 毕业（stage 4 不再显示）
+        mem["word_w1"] = WordCheckInMath.MemoryState(stage = 4, dueDayNum = 20300101L, mastery = CardMastery.MASTERED)
+        mem["word_w2"] = WordCheckInMath.MemoryState(stage = 4, dueDayNum = 20300101L, mastery = CardMastery.MASTERED)
         // w3..w10: 8 个全部是今天到期的复习词（其中 w3 是 💔 不认识）
         mem["word_w3"] = WordCheckInMath.MemoryState(stage = 0, dueDayNum = 20261118L, mastery = CardMastery.LEARNING)
         for (i in 4..10) {
             mem["word_w$i"] = WordCheckInMath.MemoryState(stage = 2, dueDayNum = 20261118L, mastery = CardMastery.UNMARKED)
         }
-        // w11..w14: 4 个新词（不在 mem 中）
+        // w11..w16: 6 个新词（不在 mem 中）
 
         val picked = WordCheckInMath.pickDailyWords(cards, mem, today, count = 10, seed = 42L)
         assertEquals(10, picked.size)
@@ -79,9 +77,30 @@ class WordCheckInMathTest {
         assertFalse("word_w2" in pickedIds)
         // 💔 不认识词必中
         assertTrue("word_w3" in pickedIds)
-        // 至少保留 3 个名额给新词
-        val newPickedCount = pickedIds.count { it in setOf("word_w11", "word_w12", "word_w13", "word_w14") }
-        assertTrue(newPickedCount >= 3)
+        // 至少保留 6 个名额给新词
+        val newSet = (11..16).map { "word_w$it" }.toSet()
+        val newPickedCount = pickedIds.count { it in newSet }
+        assertEquals(6, newPickedCount)
+    }
+
+    @Test
+    fun `day 2 rotates to brand new words when day 1 words are all marked KNOW`() {
+        val cards = (1..25).map { w("w$it") }
+        val mem = mutableMapOf<String, WordCheckInMath.MemoryState>()
+        val day1 = "2026-11-18"
+        val day2 = "2026-11-19"
+
+        val picked1 = WordCheckInMath.pickDailyWords(cards, mem, day1, count = 10, seed = 1L)
+        assertEquals(10, picked1.size)
+        for (c in picked1) {
+            val r = WordCheckInMath.nextMemory(0, WordCheckInMath.Action.KNOW, day1)
+            mem[c.id] = WordCheckInMath.MemoryState(r.nextStage, r.nextDueDayNum, r.nextMastery)
+        }
+
+        val picked2 = WordCheckInMath.pickDailyWords(cards, mem, day2, count = 10, seed = 2L)
+        assertEquals(10, picked2.size)
+        val overlap = picked1.map { it.id }.toSet().intersect(picked2.map { it.id }.toSet())
+        assertTrue("Day 2 should have zero overlap with Day 1 KNOW words, got $overlap", overlap.isEmpty())
     }
 
     @Test
@@ -93,7 +112,8 @@ class WordCheckInMathTest {
             w("banana")
         )
         val picked = WordCheckInMath.pickDailyWords(cards, emptyMap(), count = 10)
-        assertEquals(listOf("apple", "banana"), picked.map { it.title })
+        assertEquals(setOf("apple", "banana"), picked.map { it.title }.toSet())
+        assertEquals(2, picked.size)
     }
 
     @Test
@@ -151,6 +171,7 @@ class WordCheckInMathTest {
         val picked = WordCheckInMath.pickDailyWords(
             hanzi, emptyMap(), "2026-11-24", count = 10, seed = 1L, targetType = CardType.TEXT
         )
-        assertEquals(listOf("text_ku", "text_xiao"), picked.map { it.id })
+        assertEquals(setOf("text_ku", "text_xiao"), picked.map { it.id }.toSet())
+        assertEquals(2, picked.size)
     }
 }

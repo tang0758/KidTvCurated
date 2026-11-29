@@ -1118,10 +1118,125 @@ function renderStudyReport(){
   const recent = rep.recentMastered || [];
   const byType = rep.byType || [];
   const items = rep.items || [];
+  const dlog = rep.dailyLog || {today:"", stats30:{complete:0,partial:0,none:0}, recent30:[], days:{}};
+  const todayStr = dlog.today || new Date().toISOString().slice(0, 10);
+  if (!S.repDay) S.repDay = todayStr;
+  if (!S.repMonth) S.repMonth = S.repDay.slice(0, 7);
+
+  const stMeta = {
+    complete: {label:"✅ 全部完成", color:"#34D399", bg:"rgba(52,211,153,.14)", bd:"rgba(52,211,153,.45)"},
+    partial:  {label:"🟡 部分完成", color:"#FBBF24", bg:"rgba(251,191,36,.14)", bd:"rgba(251,191,36,.45)"},
+    none:     {label:"⬜ 未学习",   color:"#94A3B8", bg:"rgba(148,163,184,.08)", bd:"rgba(148,163,184,.25)"}
+  };
+
+  function renderDayDetailHtml(dayKey){
+    const rec = (dlog.days && dlog.days[dayKey]) || {
+      day:dayKey, status:"none", words:[], hanzi:[], videos:[], poems:[], arts:[],
+      wordDone:false, hanziDone:false, videoDone:false, watchMs:0, watchMin:0
+    };
+    const sm = stMeta[rec.status] || stMeta.none;
+    let d = '<div style="background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:10px;padding:14px">' +
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">' +
+        '<b style="font-size:16px">' + esc(dayKey) + '</b>' +
+        '<span style="padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;color:' + sm.color + ';background:' + sm.bg + ';border:1px solid ' + sm.bd + '">' + sm.label + '</span>' +
+        '<span style="color:var(--muted);font-size:13px;margin-left:auto">' + (rec.watchMin > 0 ? ('看片 ' + rec.watchMin + ' 分钟') : '未看片') + '</span>' +
+      '</div>';
+
+    if (rec.status === "none"){
+      d += '<p class="empty" style="margin:6px 0">这一天没有学习记录（未完成英语打卡、汉字打卡或必看视频）。</p></div>';
+      return d;
+    }
+
+    function chips(list, kind){
+      if (!list || !list.length) return '<span style="color:var(--muted);font-size:12px">暂无</span>';
+      if (kind === "video"){
+        return list.map(v => '<span style="display:inline-block;margin:2px 6px 2px 0;padding:3px 8px;border-radius:6px;background:rgba(96,165,250,.14);border:1px solid rgba(96,165,250,.35);font-size:12px">📺 ' + esc(v.title) + '</span>').join("");
+      }
+      const know = list.filter(x => x.outcome === "know" || x.outcome === "graduate" || x.outcome === "mastered");
+      const unk = list.filter(x => x.outcome === "unknown" || x.outcome === "learning");
+      let out = "";
+      if (know.length){
+        out += '<div style="margin:4px 0"><span style="color:#6EE7B7;font-size:12px;font-weight:600">💗 认识（' + know.length + '）：</span>' +
+          know.map(x => '<span style="display:inline-block;margin:2px 5px 2px 0;padding:2px 7px;border-radius:6px;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.35);font-size:12px">' + esc(x.title) + (x.outcome === "graduate" ? "🉐" : "") + '</span>').join("") + '</div>';
+      }
+      if (unk.length){
+        out += '<div style="margin:4px 0"><span style="color:#FCA5A5;font-size:12px;font-weight:600">💔 不认识（' + unk.length + '）：</span>' +
+          unk.map(x => '<span style="display:inline-block;margin:2px 5px 2px 0;padding:2px 7px;border-radius:6px;background:rgba(239,68,68,.15);border:1px solid rgba(239,68,68,.4);font-size:12px">' + esc(x.title) + '</span>').join("") + '</div>';
+      }
+      return out || '<span style="color:var(--muted);font-size:12px">暂无</span>';
+    }
+
+    d += '<div style="display:grid;gap:10px">' +
+      '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">📺 必看视频（' + rec.videos.length + ' 个' + (rec.videoDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.videos, "video") + '</div>' +
+      '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">🔤 英语打卡（' + rec.words.length + ' 词' + (rec.wordDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.words, "card") + '</div>' +
+      '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">✍️ 汉字打卡（' + rec.hanzi.length + ' 字' + (rec.hanziDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.hanzi, "card") + '</div>';
+    if ((rec.poems && rec.poems.length) || (rec.arts && rec.arts.length)){
+      d += '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">📜 唐诗 / 🎨 名画（锁屏学习角）</div>';
+      if (rec.poems && rec.poems.length) d += '<div style="font-size:12px;margin:2px 0">唐诗：' + chips(rec.poems, "card") + '</div>';
+      if (rec.arts && rec.arts.length) d += '<div style="font-size:12px;margin:2px 0">名画：' + chips(rec.arts, "card") + '</div>';
+      d += '</div>';
+    }
+    d += '</div></div>';
+    return d;
+  }
+
+  // 构建月历网格
+  const [calY, calM] = S.repMonth.split("-").map(Number);
+  const firstDow = (new Date(calY, calM - 1, 1).getDay() + 6) % 7; // 周一=0..周日=6
+  const daysInMonth = new Date(calY, calM, 0).getDate();
+  const s30 = dlog.stats30 || {complete:0, partial:0, none:0};
 
   let h = '<div class="card">' +
+    '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+      '<h3 style="margin:0;flex:1">每日学习记录 <span class="sub">近 30 天：✅ 全完成 ' + s30.complete + ' 天 · 🟡 部分 ' + s30.partial + ' 天 · ⬜ 未学习 ' + s30.none + ' 天' +
+        (dlog.updatedAtText ? (' · 更新于 ' + esc(dlog.updatedAtText)) : '') + '</span></h3>' +
+      '<button class="tiny" data-act="repMonthPrev">◀ 上月</button>' +
+      '<span style="font-weight:700;font-size:14px;min-width:96px;text-align:center">' + calY + ' 年 ' + String(calM).padStart(2, "0") + ' 月</span>' +
+      '<button class="tiny" data-act="repMonthNext">下月 ▶</button>' +
+      '<button class="tiny" data-act="repMonthToday">今天</button>' +
+      '<button class="tiny primary" data-act="repRefresh">刷新</button>' +
+    '</div>' +
+    '<div style="display:grid;grid-template-columns:minmax(260px,360px) 1fr;gap:14px;margin-top:12px;align-items:start">' +
+      '<div>' +
+        '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:11px;color:var(--muted);margin-bottom:4px">' +
+          '<div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">';
+
+  for (let i = 0; i < firstDow; i++) h += '<div></div>';
+  for (let dayNum = 1; dayNum <= daysInMonth; dayNum++){
+    const dk = calY + '-' + String(calM).padStart(2, "0") + '-' + String(dayNum).padStart(2, "0");
+    const rec = dlog.days && dlog.days[dk];
+    const isFuture = dk > todayStr;
+    const st = isFuture ? "future" : ((rec && rec.status) || "none");
+    const sel = dk === S.repDay;
+    const dot = st === "complete" ? "#34D399" : (st === "partial" ? "#FBBF24" : (st === "none" ? "#475569" : "transparent"));
+    const bg = sel ? "rgba(255,196,77,.22)" : (st === "complete" ? "rgba(52,211,153,.10)" : (st === "partial" ? "rgba(251,191,36,.10)" : "rgba(255,255,255,.02)"));
+    const bd = sel ? "1px solid #FFC44D" : "1px solid var(--line)";
+    h += '<button data-act="repDay" data-day="' + dk + '" style="padding:6px 2px;border-radius:8px;background:' + bg + ';border:' + bd + ';color:' + (isFuture ? 'var(--muted)' : 'var(--ink)') + ';cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;opacity:' + (isFuture ? '.45' : '1') + '">' +
+      '<span style="font-size:12px;font-weight:' + (sel || dk === todayStr ? '700' : '500') + '">' + dayNum + '</span>' +
+      '<span style="width:6px;height:6px;border-radius:50%;background:' + dot + '"></span>' +
+    '</button>';
+  }
+  h += '</div></div>' +
+      '<div>' + renderDayDetailHtml(S.repDay) + '</div>' +
+    '</div>' +
+    '<details style="margin-top:12px"><summary style="cursor:pointer;font-size:13px;color:var(--muted)">展开近 30 天时间线（含未学习天数）</summary>' +
+      '<div style="display:grid;gap:6px;margin-top:8px;max-height:300px;overflow:auto">';
+  (dlog.recent30 || []).forEach(r => {
+    const sm = stMeta[r.status] || stMeta.none;
+    const sel = r.day === S.repDay;
+    h += '<div data-act="repDay" data-day="' + r.day + '" style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer;background:' + (sel ? 'rgba(255,196,77,.14)' : 'rgba(255,255,255,.02)') + ';border:1px solid ' + (sel ? '#FFC44D' : 'var(--line)') + ';font-size:13px">' +
+      '<b style="min-width:88px">' + esc(r.day) + '</b>' +
+      '<span style="color:' + sm.color + ';min-width:86px;font-weight:600">' + sm.label + '</span>' +
+      '<span style="color:var(--muted);flex:1">' + (r.status === "none" ? (r.watchMin > 0 ? ('无学习 · 看片 ' + r.watchMin + ' 分钟') : '无学习 · 未看片') : ('英 ' + r.words.length + ' · 汉 ' + r.hanzi.length + ' · 必看 ' + r.videos.length + ' · 看片 ' + r.watchMin + ' 分')) + '</span>' +
+    '</div>';
+  });
+  h += '</div></details></div>';
+
+  h += '<div class="card">' +
     '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
-      '<h3 style="margin:0;flex:1">学情总览 <span class="sub">总掌握 ' + sum.mastered + ' / ' + sum.total +
+      '<h3 style="margin:0;flex:1">累计学情总览 <span class="sub">总掌握 ' + sum.mastered + ' / ' + sum.total +
         '（' + sum.percent + '%）' + (rep.savedAtText ? (' · 备份于 ' + esc(rep.savedAtText)) : ' · 尚未收到电视备份') + '</span></h3>' +
       '<button class="tiny" data-act="repCopyWeak">复制薄弱清单（' + weak.length + '）</button>' +
       '<button class="tiny primary" data-act="repRefresh">刷新学情</button>' +
@@ -1736,6 +1851,27 @@ document.addEventListener("click", async e => {
       }
       case "syncRefresh": await loadSyncStatus(); toast("已刷新电视同步状态"); break;
       case "repRefresh": await loadStudyReport(); toast("已刷新学情数据"); break;
+      case "repDay": {
+        const dk = b.dataset.day;
+        if (dk){ S.repDay = dk; S.repMonth = dk.slice(0, 7); renderStudyReport(); }
+        break;
+      }
+      case "repMonthPrev": {
+        const cur = (S.repMonth || new Date().toISOString().slice(0, 7)).split("-").map(Number);
+        const dt = new Date(cur[0], cur[1] - 2, 1);
+        S.repMonth = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0");
+        renderStudyReport(); break;
+      }
+      case "repMonthNext": {
+        const cur = (S.repMonth || new Date().toISOString().slice(0, 7)).split("-").map(Number);
+        const dt = new Date(cur[0], cur[1], 1);
+        S.repMonth = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0");
+        renderStudyReport(); break;
+      }
+      case "repMonthToday": {
+        const t = (S.studyReport && S.studyReport.dailyLog && S.studyReport.dailyLog.today) || new Date().toISOString().slice(0, 10);
+        S.repDay = t; S.repMonth = t.slice(0, 7); renderStudyReport(); break;
+      }
       case "repType": S.repType = b.dataset.v || "all"; renderStudyReport(); break;
       case "repStatus": S.repStatus = b.dataset.v || "all"; renderStudyReport(); break;
       case "repCopyWeak": {

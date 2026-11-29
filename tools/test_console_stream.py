@@ -473,5 +473,52 @@ class LearningReportTest(unittest.TestCase):
         self.assertEqual([r["id"] for r in rep["recentMastered"]], ["text_ku", "word_apple"])
 
 
+class DailyLogReportTest(unittest.TestCase):
+    def test_compute_daily_log_statuses_and_watch_fallback(self):
+        # 2026-11-26 12:00:00 UTC+8
+        now_ms = int(console.datetime.datetime(
+            2026, 11, 26, 12, 0, 0, tzinfo=console._TZ_CN
+        ).timestamp() * 1000)
+        daily_log_obj = {
+            "version": 1,
+            "updatedAt": now_ms,
+            "days": {
+                "2026-11-26": {
+                    "words": [{"id": "w1", "title": "apple", "outcome": "know"}],
+                    "hanzi": [{"id": "h1", "title": "天", "outcome": "unknown"}],
+                    "videos": [{"key": "v1", "title": "RAZ AA 01"}],
+                    "poems": [{"id": "p1", "title": "静夜思", "outcome": "mastered"}],
+                    "arts": [],
+                    "wordDone": True,
+                    "hanziDone": True,
+                    "videoDone": True,
+                    "watchMs": 600000,
+                },
+                "2026-11-25": {
+                    "words": [{"id": "w2", "title": "cat", "outcome": "know"}],
+                    "wordDone": True,
+                    "hanziDone": False,
+                    "videoDone": False,
+                    "watchMs": 0,
+                },
+            },
+        }
+        state_obj = {
+            "longs": {
+                "watch_2026-11-24": 1200000,
+            }
+        }
+        res = console.compute_daily_log(daily_log_obj, state_obj, now_ms=now_ms)
+        self.assertEqual(res["today"], "2026-11-26")
+        self.assertEqual(len(res["recent30"]), 30)
+        self.assertEqual(res["days"]["2026-11-26"]["status"], "complete")
+        self.assertEqual(res["days"]["2026-11-25"]["status"], "partial")
+        self.assertEqual(res["days"]["2026-11-24"]["status"], "none")
+        self.assertEqual(res["days"]["2026-11-24"]["watchMin"], 20)
+        self.assertEqual(res["stats30"]["complete"], 1)
+        self.assertEqual(res["stats30"]["partial"], 1)
+        self.assertEqual(res["stats30"]["none"], 28)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

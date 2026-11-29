@@ -533,6 +533,9 @@ class LockActivity : AppCompatActivity() {
                 if (c != null) {
                     val cid = LearningMath.cardId(c)
                     Extras.setCardMastery(cid, CardMastery.MASTERED)
+                    com.family.curated.data.DailyLogStore.recordStudyCornerTag(
+                        com.family.curated.data.ClockGuard.day(), c.type, cid, c.title, CardMastery.MASTERED
+                    )
                     StateBackup.nudge("mastery")
                     Toast.makeText(this, getString(R.string.lock_marked_mastered), Toast.LENGTH_SHORT).show()
                     showCard()
@@ -546,6 +549,11 @@ class LockActivity : AppCompatActivity() {
                     val cur = Extras.cardMastery(cid)
                     val target = if (cur == CardMastery.LEARNING) CardMastery.UNMARKED else CardMastery.LEARNING
                     Extras.setCardMastery(cid, target)
+                    if (target == CardMastery.LEARNING) {
+                        com.family.curated.data.DailyLogStore.recordStudyCornerTag(
+                            com.family.curated.data.ClockGuard.day(), c.type, cid, c.title, CardMastery.LEARNING
+                        )
+                    }
                     StateBackup.nudge("mastery")
                     Toast.makeText(this, getString(R.string.lock_marked_learning), Toast.LENGTH_SHORT).show()
                     showCard()

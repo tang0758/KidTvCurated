@@ -581,6 +581,19 @@ object Extras {
     fun wordAnswered(dayKey: String = day()): MutableSet<String> =
         HashSet(p().getStringSet("word_done_$dayKey", emptySet()) ?: emptySet())
 
+    fun allWordDoneDays(): Map<String, Set<String>> {
+        val out = LinkedHashMap<String, Set<String>>()
+        p().all.forEach { (k, v) ->
+            if (k.startsWith("word_done_") && v is Set<*>) {
+                val d = k.removePrefix("word_done_")
+                if (StateMerge.isDayKey(d)) {
+                    out[d] = v.filterIsInstance<String>().toSet()
+                }
+            }
+        }
+        return out
+    }
+
     fun markWordAnswered(cardId: String, dayKey: String = day()) {
         val set = wordAnswered(dayKey)
         if (set.add(cardId)) {
@@ -649,6 +662,19 @@ object Extras {
 
     fun hanziAnswered(dayKey: String = day()): MutableSet<String> =
         HashSet(p().getStringSet("hanzi_done_$dayKey", emptySet()) ?: emptySet())
+
+    fun allHanziDoneDays(): Map<String, Set<String>> {
+        val out = LinkedHashMap<String, Set<String>>()
+        p().all.forEach { (k, v) ->
+            if (k.startsWith("hanzi_done_") && v is Set<*>) {
+                val d = k.removePrefix("hanzi_done_")
+                if (StateMerge.isDayKey(d)) {
+                    out[d] = v.filterIsInstance<String>().toSet()
+                }
+            }
+        }
+        return out
+    }
 
     fun markHanziAnswered(cardId: String, dayKey: String = day()) {
         val set = hanziAnswered(dayKey)

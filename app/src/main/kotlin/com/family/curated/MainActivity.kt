@@ -130,6 +130,15 @@ class MainActivity : AppCompatActivity() {
                 .setDuration(120).start()
         }
 
+        // 学习报告入口：免 PIN 直接打开 3-Tab 报告中心（每日记录 / 学情总览 / 看片周报）
+        b.btnReport.setOnClickListener {
+            startActivity(Intent(this, ReportHubActivity::class.java))
+        }
+        b.btnReport.setOnFocusChangeListener { v, has ->
+            v.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f)
+                .setDuration(120).start()
+        }
+
         // 锁屏入口：进入普通锁屏界面；允许时段内按返回键可随时回到片单
         b.btnStudy.setOnClickListener { openLockScreen() }
         b.btnStudy.setOnFocusChangeListener { v, has ->
@@ -373,40 +382,81 @@ class MainActivity : AppCompatActivity() {
         val a = adapter ?: return
         val total = a.gateTotal()
         val left = a.gateRemaining()
-        b.tvGreeting.text = if (total > 0 && left == 0) {
+        val videoDoneCount = (total - left).coerceAtLeast(0)
+        val (wordDoneCount, wordTotal) = a.wordProgressToday()
+        val (hanziDoneCount, hanziTotal) = a.hanziProgressToday()
+
+        val videoAllDone = total > 0 && left == 0
+        val wordAllDone = wordTotal > 0 && wordDoneCount >= wordTotal
+        val hanziAllDone = hanziTotal > 0 && hanziDoneCount >= hanziTotal
+        val allDailyDone = (total == 0 || videoAllDone) && (wordTotal == 0 || wordAllDone) && (hanziTotal == 0 || hanziAllDone)
+
+        b.tvGreeting.text = if (allDailyDone && (total > 0 || wordTotal > 0 || hanziTotal > 0)) {
             listOf(
                 "今天的都做完啦", "太棒了，全部完成", "今天也坚持住了",
                 "盖章成功，去领勋章", "做得好，可以去挑片啦"
             ).random()
         } else "今天要看的"
-        b.tvStatus.text = when {
-            total == 0 -> ""
-            left == 0 -> "必修已完成 $total/$total"
-            else -> "必修还剩 $left 个"
-        }
 
-        // OPT-14：把「还差几个」画成一条进度条，不用孩子自己去数打勾
+        // 今日状态摘要条：必看视频
         if (total > 0) {
-            val done = total - left
-            b.taskBar.visibility = View.VISIBLE
-            b.tvTask.text = "今天任务 $done/$total"
-            b.pbTask.max = total
-            b.pbTask.progress = done
+            val c = getColor(if (videoAllDone) R.color.done_green else R.color.accent)
+            b.chipVideo.visibility = View.VISIBLE
+            b.dotVideo.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
+            b.tvStatVideo.text = getString(
+                if (videoAllDone) R.string.home_stat_ratio_done else R.string.home_stat_ratio,
+                videoDoneCount, total
+            )
+            b.tvStatVideo.setTextColor(c)
         } else {
-            b.taskBar.visibility = View.GONE
+            b.chipVideo.visibility = View.GONE
         }
 
-        // 今天观看时长 / 每日上限（上限里可能含「完成必看」奖励出来的分钟数）
-        val st = GateKeeper.status()
-        val bonusNote = RewardMath.bonusNote(st.bonusMinutes)
-        b.tvTime.text = if (st.limitMinutes > 0)
-            "今天 ${st.usedMinutes}/${st.limitMinutes} 分钟" +
-                (if (bonusNote.isNotEmpty()) "（$bonusNote）" else "")
-        else "今天 ${st.usedMinutes} 分钟"
+        // 今日状态摘要条：英文打卡
+        if (wordTotal > 0) {
+            val c = if (wordAllDone) getColor(R.color.done_green) else android.graphics.Color.parseColor("#7CC4FF")
+            b.chipWord.visibility = View.VISIBLE
+            b.dotWord.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
+            b.tvStatWord.text = getString(
+                if (wordAllDone) R.string.home_stat_ratio_done else R.string.home_stat_ratio,
+                wordDoneCount, wordTotal
+            )
+            b.tvStatWord.setTextColor(c)
+        } else {
+            b.chipWord.visibility = View.GONE
+        }
 
-        // 勋章小红点
+        // 今日状态摘要条：中文打卡
+        if (hanziTotal > 0) {
+            val c = if (hanziAllDone) getColor(R.color.done_green) else android.graphics.Color.parseColor("#C4A7FF")
+            b.chipHanzi.visibility = View.VISIBLE
+            b.dotHanzi.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
+            b.tvStatHanzi.text = getString(
+                if (hanziAllDone) R.string.home_stat_ratio_done else R.string.home_stat_ratio,
+                hanziDoneCount, hanziTotal
+            )
+            b.tvStatHanzi.setTextColor(c)
+        } else {
+            b.chipHanzi.visibility = View.GONE
+        }
+
+        // 今日状态栏：今日观看时长 / 每日上限
+        val st = GateKeeper.status()
+        b.tvStatTime.text = when {
+            st.limitMinutes > 0 && st.bonusMinutes > 0 ->
+                getString(R.string.home_stat_time_limit_bonus, st.usedMinutes, st.limitMinutes, st.bonusMinutes)
+            st.limitMinutes > 0 ->
+                getString(R.string.home_stat_time_limit, st.usedMinutes, st.limitMinutes)
+            else ->
+                getString(R.string.home_stat_time_open, st.usedMinutes)
+        }
+        val nearLimit = st.limitMinutes > 0 && st.usedMinutes * 5 >= st.limitMinutes * 4
+        b.tvStatTime.setTextColor(getColor(if (nearLimit) R.color.accent else R.color.text_primary))
+
+        // 勋章小红点 & 学习报告入口开关
         val n = Badges.newCount()
         b.btnRewards.text = if (n > 0) "我的奖励 · $n 枚新勋章" else "我的奖励"
+        b.btnReport.visibility = if (Extras.feature("report")) View.VISIBLE else View.GONE
 
         // 配置版本号（由编辑器/电视端写入时打上的时间戳）
         val cfgVer = (playlist?.configVersion ?: "").ifBlank { Extras.configVersion() }
@@ -417,10 +467,19 @@ class MainActivity : AppCompatActivity() {
             b.tvConfigVersion.visibility = View.GONE
         }
 
+        // 同步今日已完成的必看视频明细到每日学习记录（含升级前已看完、家长长按标已看）
+        com.family.curated.data.DailyLogStore.syncTodayGateVideos(
+            Extras.day(),
+            a.completedGateVideos(),
+            total > 0 && left == 0
+        )
+
         // 必看全部完成 → 当天盖章（打卡墙上出现一颗星）
         if (total > 0 && left == 0) {
-            val first = !Extras.isCheckedIn(Extras.day())
+            val today = Extras.day()
+            val first = !Extras.isCheckedIn(today)
             Extras.markCheckIn()
+            com.family.curated.data.DailyLogStore.recordVideoGateDone(today)
             // OPT-10：完成必看 → 今天额度加时。奖励记在 bonus_<day> 上（不是临时放行窗口），
             // 孩子先去吃饭、晚上回来看，这 N 分钟还在。一天只发一次。
             val reward = grantRewardIfAny(total, left)
