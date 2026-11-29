@@ -412,11 +412,11 @@ class WordCheckInActivity : AppCompatActivity() {
         if (isHanziMode) {
             Extras.markHanziAnswered(cid, dayKey)
             DailyLogStore.recordHanziAnswer(dayKey, cid, card.title, action)
-            StateBackup.exportAsync("hanzi_checkin") {}
+            StateBackup.nudge("hanzi_checkin")
         } else {
             Extras.markWordAnswered(cid, dayKey)
             DailyLogStore.recordWordAnswer(dayKey, cid, card.title, action)
-            StateBackup.exportAsync("word_checkin") {}
+            StateBackup.nudge("word_checkin")
         }
 
         if (idx + 1 < queue.size) {
@@ -434,9 +434,11 @@ class WordCheckInActivity : AppCompatActivity() {
         if (isHanziMode) {
             Extras.markHanziCheckIn(now)
             DailyLogStore.recordHanziDone(dayKey)
+            StateBackup.exportAsync("hanzi_checkin_done") {}
         } else {
             Extras.markWordCheckIn(now)
             DailyLogStore.recordWordDone(dayKey)
+            StateBackup.exportAsync("word_checkin_done") {}
         }
         val knowCnt = sessionChoices.values.count {
             it == WordCheckInMath.Action.KNOW || it == WordCheckInMath.Action.GRADUATE

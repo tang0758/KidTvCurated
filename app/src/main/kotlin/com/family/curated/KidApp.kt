@@ -72,6 +72,8 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
                 PlaylistSync.tick()
                 // 打卡与进度备份：内部按 5 分钟节流，退到后台 / 打卡时会插队（OPT-09）
                 StateBackup.tick()
+                // 每日学习记录同步：内部按 60s（普通）/ 10s（关键完成）节流，播放中避让
+                DailyLogStore.tick()
                 // 诊断日志上传：内部按 60 秒节流、失败退避 5 分钟，播放中不传（OPT-17）
                 Diag.tick()
             } catch (e: Exception) {

@@ -405,6 +405,8 @@
     <string name="home_stat_video_label">必看视频</string>
     <string name="home_stat_word_label">英文打卡</string>
     <string name="home_stat_hanzi_label">中文打卡</string>
+    <string name="home_stat_word_icon">ABC</string>
+    <string name="home_stat_hanzi_icon">字</string>
     <string name="home_stat_time_label">今日</string>
     <string name="home_stat_ratio">%1$d/%2$d</string>
     <string name="home_stat_ratio_done">✓ %1$d/%2$d</string>
@@ -420,7 +422,11 @@
     <string name="report_tab_daily">每日记录</string>
     <string name="report_tab_study">学情总览</string>
     <string name="report_tab_week">看片周报</string>
-    <string name="report_hub_footer">左右键切换页签 · 下键进入日期列表 · 返回键回到首页</string>
+    <string name="report_hub_footer">顶部左右切页签 · 列表按右键/OK看右侧详情并上下滚动 · 左键返回日期列表 · 返回键回首页</string>
+    <string name="daily_log_hint_enter_detail">按 ▶ / OK 可滚动查看全部</string>
+    <string name="daily_log_hint_scrolling">▲▼ 滚动详情 · ◀ 回日期列表</string>
+    <string name="week_hint_enter_scroll">按 ▼ 可滚动查看全部</string>
+    <string name="week_hint_scrolling">▲▼ 滚动 · 顶上按 ▲ 回页签</string>
     <string name="week_chart_title">每天看了多久</string>
     <string name="week_legend_app">小剧场</string>
     <string name="week_legend_ext">第三方应用</string>

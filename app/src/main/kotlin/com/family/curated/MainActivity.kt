@@ -401,8 +401,10 @@ class MainActivity : AppCompatActivity() {
         // 今日状态摘要条：必看视频
         if (total > 0) {
             val c = getColor(if (videoAllDone) R.color.done_green else R.color.accent)
+            val tint = android.content.res.ColorStateList.valueOf(c)
             b.chipVideo.visibility = View.VISIBLE
-            b.dotVideo.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
+            b.icVideoBox.backgroundTintList = tint
+            b.icVideo.imageTintList = tint
             b.tvStatVideo.text = getString(
                 if (videoAllDone) R.string.home_stat_ratio_done else R.string.home_stat_ratio,
                 videoDoneCount, total
@@ -416,7 +418,8 @@ class MainActivity : AppCompatActivity() {
         if (wordTotal > 0) {
             val c = if (wordAllDone) getColor(R.color.done_green) else android.graphics.Color.parseColor("#7CC4FF")
             b.chipWord.visibility = View.VISIBLE
-            b.dotWord.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
+            b.icWord.setTextColor(c)
+            b.icWord.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
             b.tvStatWord.text = getString(
                 if (wordAllDone) R.string.home_stat_ratio_done else R.string.home_stat_ratio,
                 wordDoneCount, wordTotal
@@ -430,7 +433,8 @@ class MainActivity : AppCompatActivity() {
         if (hanziTotal > 0) {
             val c = if (hanziAllDone) getColor(R.color.done_green) else android.graphics.Color.parseColor("#C4A7FF")
             b.chipHanzi.visibility = View.VISIBLE
-            b.dotHanzi.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
+            b.icHanzi.setTextColor(c)
+            b.icHanzi.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
             b.tvStatHanzi.text = getString(
                 if (hanziAllDone) R.string.home_stat_ratio_done else R.string.home_stat_ratio,
                 hanziDoneCount, hanziTotal
@@ -451,7 +455,13 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.home_stat_time_open, st.usedMinutes)
         }
         val nearLimit = st.limitMinutes > 0 && st.usedMinutes * 5 >= st.limitMinutes * 4
-        b.tvStatTime.setTextColor(getColor(if (nearLimit) R.color.accent else R.color.text_primary))
+        val timeColor = getColor(if (nearLimit) R.color.accent else R.color.text_primary)
+        val timeIconTint = android.content.res.ColorStateList.valueOf(
+            if (nearLimit) timeColor else getColor(R.color.text_secondary)
+        )
+        b.icTimeBox.backgroundTintList = timeIconTint
+        b.icTime.imageTintList = timeIconTint
+        b.tvStatTime.setTextColor(timeColor)
 
         // 勋章小红点 & 学习报告入口开关
         val n = Badges.newCount()

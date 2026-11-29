@@ -1124,9 +1124,9 @@ function renderStudyReport(){
   if (!S.repMonth) S.repMonth = S.repDay.slice(0, 7);
 
   const stMeta = {
-    complete: {label:"✅ 全部完成", color:"#34D399", bg:"rgba(52,211,153,.14)", bd:"rgba(52,211,153,.45)"},
-    partial:  {label:"🟡 部分完成", color:"#FBBF24", bg:"rgba(251,191,36,.14)", bd:"rgba(251,191,36,.45)"},
-    none:     {label:"⬜ 未学习",   color:"#94A3B8", bg:"rgba(148,163,184,.08)", bd:"rgba(148,163,184,.25)"}
+    complete: {label:"✅ 全部完成", color:"#15803d", bg:"#ecfdf5", bd:"#86efac"},
+    partial:  {label:"🟡 部分完成", color:"#b45309", bg:"#fffbeb", bd:"#fcd34d"},
+    none:     {label:"⬜ 未学习",   color:"#64748b", bg:"#f1f5f9", bd:"#cbd5e1"}
   };
 
   function renderDayDetailHtml(dayKey){
@@ -1135,10 +1135,10 @@ function renderStudyReport(){
       wordDone:false, hanziDone:false, videoDone:false, watchMs:0, watchMin:0
     };
     const sm = stMeta[rec.status] || stMeta.none;
-    let d = '<div style="background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:10px;padding:14px">' +
+    let d = '<div style="background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:14px">' +
       '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">' +
-        '<b style="font-size:16px">' + esc(dayKey) + '</b>' +
-        '<span style="padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;color:' + sm.color + ';background:' + sm.bg + ';border:1px solid ' + sm.bd + '">' + sm.label + '</span>' +
+        '<b style="font-size:16px;color:var(--ink)">' + esc(dayKey) + '</b>' +
+        '<span style="padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;color:' + sm.color + ';background:' + sm.bg + ';border:1px solid ' + sm.bd + '">' + sm.label + '</span>' +
         '<span style="color:var(--muted);font-size:13px;margin-left:auto">' + (rec.watchMin > 0 ? ('看片 ' + rec.watchMin + ' 分钟') : '未看片') + '</span>' +
       '</div>';
 
@@ -1150,18 +1150,18 @@ function renderStudyReport(){
     function chips(list, kind){
       if (!list || !list.length) return '<span style="color:var(--muted);font-size:12px">暂无</span>';
       if (kind === "video"){
-        return list.map(v => '<span style="display:inline-block;margin:2px 6px 2px 0;padding:3px 8px;border-radius:6px;background:rgba(96,165,250,.14);border:1px solid rgba(96,165,250,.35);font-size:12px">📺 ' + esc(v.title) + '</span>').join("");
+        return list.map(v => '<span style="display:inline-block;margin:2px 6px 2px 0;padding:3px 8px;border-radius:6px;background:#eef2ff;border:1px solid #c7d2fe;color:#1e3a8a;font-size:12px">📺 ' + esc(v.title) + '</span>').join("");
       }
       const know = list.filter(x => x.outcome === "know" || x.outcome === "graduate" || x.outcome === "mastered");
       const unk = list.filter(x => x.outcome === "unknown" || x.outcome === "learning");
       let out = "";
       if (know.length){
-        out += '<div style="margin:4px 0"><span style="color:#6EE7B7;font-size:12px;font-weight:600">💗 认识（' + know.length + '）：</span>' +
-          know.map(x => '<span style="display:inline-block;margin:2px 5px 2px 0;padding:2px 7px;border-radius:6px;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.35);font-size:12px">' + esc(x.title) + (x.outcome === "graduate" ? "🉐" : "") + '</span>').join("") + '</div>';
+        out += '<div style="margin:4px 0"><span style="color:#15803d;font-size:12px;font-weight:600">💗 认识（' + know.length + '）：</span>' +
+          know.map(x => '<span style="display:inline-block;margin:2px 5px 2px 0;padding:2px 7px;border-radius:6px;background:#ecfdf5;border:1px solid #86efac;color:#166534;font-size:12px">' + esc(x.title) + (x.outcome === "graduate" ? "🉐" : "") + '</span>').join("") + '</div>';
       }
       if (unk.length){
-        out += '<div style="margin:4px 0"><span style="color:#FCA5A5;font-size:12px;font-weight:600">💔 不认识（' + unk.length + '）：</span>' +
-          unk.map(x => '<span style="display:inline-block;margin:2px 5px 2px 0;padding:2px 7px;border-radius:6px;background:rgba(239,68,68,.15);border:1px solid rgba(239,68,68,.4);font-size:12px">' + esc(x.title) + '</span>').join("") + '</div>';
+        out += '<div style="margin:4px 0"><span style="color:#dc2626;font-size:12px;font-weight:600">💔 不认识（' + unk.length + '）：</span>' +
+          unk.map(x => '<span style="display:inline-block;margin:2px 5px 2px 0;padding:2px 7px;border-radius:6px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12px">' + esc(x.title) + '</span>').join("") + '</div>';
       }
       return out || '<span style="color:var(--muted);font-size:12px">暂无</span>';
     }
@@ -1196,12 +1196,12 @@ function renderStudyReport(){
       '<button class="tiny" data-act="repMonthToday">今天</button>' +
       '<button class="tiny primary" data-act="repRefresh">刷新</button>' +
     '</div>' +
-    '<div style="display:grid;grid-template-columns:minmax(260px,360px) 1fr;gap:14px;margin-top:12px;align-items:start">' +
-      '<div>' +
-        '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:11px;color:var(--muted);margin-bottom:4px">' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:12px;align-items:start">' +
+      '<div style="max-width:380px">' +
+        '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:12px;color:var(--muted);margin-bottom:6px">' +
           '<div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div>' +
         '</div>' +
-        '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">';
+        '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:5px">';
 
   for (let i = 0; i < firstDow; i++) h += '<div></div>';
   for (let dayNum = 1; dayNum <= daysInMonth; dayNum++){
@@ -1210,10 +1210,10 @@ function renderStudyReport(){
     const isFuture = dk > todayStr;
     const st = isFuture ? "future" : ((rec && rec.status) || "none");
     const sel = dk === S.repDay;
-    const dot = st === "complete" ? "#34D399" : (st === "partial" ? "#FBBF24" : (st === "none" ? "#475569" : "transparent"));
-    const bg = sel ? "rgba(255,196,77,.22)" : (st === "complete" ? "rgba(52,211,153,.10)" : (st === "partial" ? "rgba(251,191,36,.10)" : "rgba(255,255,255,.02)"));
-    const bd = sel ? "1px solid #FFC44D" : "1px solid var(--line)";
-    h += '<button data-act="repDay" data-day="' + dk + '" style="padding:6px 2px;border-radius:8px;background:' + bg + ';border:' + bd + ';color:' + (isFuture ? 'var(--muted)' : 'var(--ink)') + ';cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;opacity:' + (isFuture ? '.45' : '1') + '">' +
+    const dot = st === "complete" ? "#16a34a" : (st === "partial" ? "#e07b00" : (st === "none" ? "#cbd5e1" : "transparent"));
+    const bg = sel ? "#eef1ff" : (st === "complete" ? "#ecfdf5" : (st === "partial" ? "#fffbeb" : "#fff"));
+    const bd = sel ? "2px solid #4f6bed" : ("1px solid " + (st === "complete" ? "#bbf7d0" : (st === "partial" ? "#fde68a" : "var(--line)")));
+    h += '<button data-act="repDay" data-day="' + dk + '" style="min-height:40px;padding:5px 2px;border-radius:8px;background:' + bg + ';border:' + bd + ';color:' + (isFuture ? 'var(--muted)' : 'var(--ink)') + ';cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;opacity:' + (isFuture ? '.45' : '1') + '">' +
       '<span style="font-size:12px;font-weight:' + (sel || dk === todayStr ? '700' : '500') + '">' + dayNum + '</span>' +
       '<span style="width:6px;height:6px;border-radius:50%;background:' + dot + '"></span>' +
     '</button>';
@@ -1221,12 +1221,12 @@ function renderStudyReport(){
   h += '</div></div>' +
       '<div>' + renderDayDetailHtml(S.repDay) + '</div>' +
     '</div>' +
-    '<details style="margin-top:12px"><summary style="cursor:pointer;font-size:13px;color:var(--muted)">展开近 30 天时间线（含未学习天数）</summary>' +
+    '<details style="margin-top:12px"><summary style="cursor:pointer;font-size:13px;color:var(--brand);font-weight:600">展开近 30 天时间线（含未学习天数）</summary>' +
       '<div style="display:grid;gap:6px;margin-top:8px;max-height:300px;overflow:auto">';
   (dlog.recent30 || []).forEach(r => {
     const sm = stMeta[r.status] || stMeta.none;
     const sel = r.day === S.repDay;
-    h += '<div data-act="repDay" data-day="' + r.day + '" style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer;background:' + (sel ? 'rgba(255,196,77,.14)' : 'rgba(255,255,255,.02)') + ';border:1px solid ' + (sel ? '#FFC44D' : 'var(--line)') + ';font-size:13px">' +
+    h += '<div data-act="repDay" data-day="' + r.day + '" style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer;background:' + (sel ? '#eef1ff' : '#f8fafc') + ';border:1px solid ' + (sel ? '#4f6bed' : 'var(--line)') + ';font-size:13px">' +
       '<b style="min-width:88px">' + esc(r.day) + '</b>' +
       '<span style="color:' + sm.color + ';min-width:86px;font-weight:600">' + sm.label + '</span>' +
       '<span style="color:var(--muted);flex:1">' + (r.status === "none" ? (r.watchMin > 0 ? ('无学习 · 看片 ' + r.watchMin + ' 分钟') : '无学习 · 未看片') : ('英 ' + r.words.length + ' · 汉 ' + r.hanzi.length + ' · 必看 ' + r.videos.length + ' · 看片 ' + r.watchMin + ' 分')) + '</span>' +

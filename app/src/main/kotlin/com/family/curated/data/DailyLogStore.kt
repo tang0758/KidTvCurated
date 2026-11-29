@@ -20,12 +20,24 @@ object DailyLogStore {
     private const val LOCAL_FILE = "daily_log.json"
     private const val WRITE_TIMEOUT_MS = 18_000L
     private const val READ_TIMEOUT_MS = 10_000L
+    /** 普通变更（逐题作答、看片时长等）最少间隔 60 秒合并上传一次 */
+    private const val NORMAL_THROTTLE_MS = 60_000L
+    /** 关键节点（打卡完成、必看全部完成）最少间隔 10 秒合并上传一次 */
+    private const val URGENT_THROTTLE_MS = 10_000L
+    /** 看片时长变化不足 1 分钟不触发同步（页面仅展示整分钟） */
+    private const val WATCH_DIFF_THRESHOLD_MS = 60_000L
 
     private val lock = Any()
     @Volatile private var localFile: File? = null
     @Volatile private var cache: MutableMap<String, DailyLogMath.DayRecord> = LinkedHashMap()
     @Volatile private var loaded = false
-    @Volatile private var syncQueued = false
+    @Volatile private var dirty = false
+    @Volatile private var urgentPending = false
+    @Volatile private var busy = false
+    @Volatile private var lastUploadAt = 0L
+    @Volatile private var lastTryAt = 0L
+    @Volatile private var failStreak = 0
+    @Volatile private var lastUploadedHash = ""
 
     fun init(ctx: Context) {
         if (loaded) return
@@ -130,7 +142,8 @@ object DailyLogStore {
                 val wDone = cur.wordDone || (d in wordStamps) || (d == todayDay && todayWordDone)
                 val hDone = cur.hanziDone || (d in hanziStamps) || (d == todayDay && todayHanziDone)
                 val vDone = cur.videoDone || (d in videoStamps)
-                val watchMs = maxOf(cur.watchMs, Extras.watchMsOn(d))
+                val localWatch = Extras.watchMsOn(d)
+                val watchMs = if (localWatch - orig.watchMs >= WATCH_DIFF_THRESHOLD_MS) localWatch else orig.watchMs
                 cur = cur.copy(wordDone = wDone, hanziDone = hDone, videoDone = vDone, watchMs = watchMs)
 
                 if (cur != orig && (cur.hasStudyActivity || cur.watchMs > 0L)) {
@@ -145,7 +158,7 @@ object DailyLogStore {
                 saveLocalLocked()
             }
         }
-        if (changed) scheduleUpload()
+        if (changed) markDirty(urgent = false)
     }
 
     /** 同步今日已完成的必看视频列表（含升级前已看完、家长长按标记已看等路径） */
@@ -157,24 +170,29 @@ object DailyLogStore {
         if (!StateMerge.isDayKey(dayKey)) return
         if (completedVideos.isEmpty() && !allGateDone) return
         var changed = false
+        var becameDone = false
         synchronized(lock) {
             val orig = cache[dayKey] ?: DailyLogMath.DayRecord(day = dayKey)
             var vList = orig.videos
             for (v in completedVideos) {
                 vList = DailyLogMath.upsertVideo(vList, v)
             }
+            val nextDone = orig.videoDone || allGateDone
+            val localWatch = Extras.watchMsOn(dayKey)
+            val nextWatch = if (localWatch - orig.watchMs >= WATCH_DIFF_THRESHOLD_MS) localWatch else orig.watchMs
             val next = orig.copy(
                 videos = vList,
-                videoDone = orig.videoDone || allGateDone,
-                watchMs = maxOf(orig.watchMs, Extras.watchMsOn(dayKey))
+                videoDone = nextDone,
+                watchMs = nextWatch
             )
             if (next != orig) {
+                becameDone = !orig.videoDone && nextDone
                 cache[dayKey] = next
                 saveLocalLocked()
                 changed = true
             }
         }
-        if (changed) scheduleUpload()
+        if (changed) markDirty(urgent = becameDone)
     }
 
     // ---------------- 记录入口 ----------------
@@ -186,7 +204,7 @@ object DailyLogStore {
         action: WordCheckInMath.Action
     ) {
         val outcome = DailyLogMath.outcomeFromAction(action)
-        mutateDay(dayKey) { cur ->
+        mutateDay(dayKey, urgent = false) { cur ->
             cur.copy(
                 words = DailyLogMath.upsertCard(cur.words, DailyLogMath.CardEntry(cardId, title, outcome)),
                 watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
@@ -195,7 +213,7 @@ object DailyLogStore {
     }
 
     fun recordWordDone(dayKey: String) {
-        mutateDay(dayKey) { cur ->
+        mutateDay(dayKey, urgent = true) { cur ->
             cur.copy(
                 wordDone = true,
                 watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
@@ -210,7 +228,7 @@ object DailyLogStore {
         action: WordCheckInMath.Action
     ) {
         val outcome = DailyLogMath.outcomeFromAction(action)
-        mutateDay(dayKey) { cur ->
+        mutateDay(dayKey, urgent = false) { cur ->
             cur.copy(
                 hanzi = DailyLogMath.upsertCard(cur.hanzi, DailyLogMath.CardEntry(cardId, title, outcome)),
                 watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
@@ -219,7 +237,7 @@ object DailyLogStore {
     }
 
     fun recordHanziDone(dayKey: String) {
-        mutateDay(dayKey) { cur ->
+        mutateDay(dayKey, urgent = true) { cur ->
             cur.copy(
                 hanziDone = true,
                 watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
@@ -229,7 +247,7 @@ object DailyLogStore {
 
     fun recordMustWatchVideo(dayKey: String, key: String, title: String) {
         val cleanTitle = title.trim().ifBlank { key }
-        mutateDay(dayKey) { cur ->
+        mutateDay(dayKey, urgent = true) { cur ->
             cur.copy(
                 videos = DailyLogMath.upsertVideo(cur.videos, DailyLogMath.VideoEntry(key, cleanTitle)),
                 watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
@@ -238,7 +256,7 @@ object DailyLogStore {
     }
 
     fun recordVideoGateDone(dayKey: String) {
-        mutateDay(dayKey) { cur ->
+        mutateDay(dayKey, urgent = true) { cur ->
             cur.copy(
                 videoDone = true,
                 watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
@@ -259,7 +277,7 @@ object DailyLogStore {
             CardMastery.LEARNING -> DailyLogMath.OUTCOME_LEARNING
             CardMastery.UNMARKED -> return
         }
-        mutateDay(dayKey) { cur ->
+        mutateDay(dayKey, urgent = false) { cur ->
             val entry = DailyLogMath.CardEntry(cardId, title, outcome)
             when (type) {
                 CardType.POEM -> cur.copy(
@@ -275,48 +293,73 @@ object DailyLogStore {
         }
     }
 
-    /** 刷新今日看片时长并触发一次异步上传 */
+    /** 刷新今日看片时长（变化满 1 分钟才落盘并排队节流上传，避免暂停/切集频繁写 NAS） */
     fun refreshTodayWatchMs(dayKey: String = ClockGuard.day()) {
         val w = Extras.watchMsOn(dayKey)
         if (w <= 0L) return
         val changed = synchronized(lock) {
             val cur = cache[dayKey] ?: DailyLogMath.DayRecord(day = dayKey)
-            if (w > cur.watchMs) {
+            if (w - cur.watchMs >= WATCH_DIFF_THRESHOLD_MS) {
                 cache[dayKey] = cur.copy(watchMs = w)
                 saveLocalLocked()
                 true
             } else false
         }
-        if (changed) scheduleUpload()
+        if (changed) markDirty(urgent = false)
     }
 
-    private fun mutateDay(dayKey: String, transform: (DailyLogMath.DayRecord) -> DailyLogMath.DayRecord) {
+    private fun mutateDay(
+        dayKey: String,
+        urgent: Boolean = false,
+        transform: (DailyLogMath.DayRecord) -> DailyLogMath.DayRecord
+    ) {
         if (!StateMerge.isDayKey(dayKey)) return
+        var changed = false
         synchronized(lock) {
             val cur = cache[dayKey] ?: DailyLogMath.DayRecord(day = dayKey)
-            cache[dayKey] = transform(cur)
-            if (cache.size > DailyLogMath.MAX_DAYS) {
-                cache = LinkedHashMap(DailyLogMath.prune(cache, DailyLogMath.MAX_DAYS))
+            val next = transform(cur)
+            if (next != cur) {
+                cache[dayKey] = next
+                if (cache.size > DailyLogMath.MAX_DAYS) {
+                    cache = LinkedHashMap(DailyLogMath.prune(cache, DailyLogMath.MAX_DAYS))
+                }
+                saveLocalLocked()
+                changed = true
             }
-            saveLocalLocked()
         }
-        scheduleUpload()
+        if (changed) markDirty(urgent = urgent)
     }
 
-    // ---------------- NAS 同步 ----------------
+    // ---------------- NAS 同步（节流 + 播放避让 + 内容哈希去重 + 失败退避） ----------------
 
-    fun scheduleUpload() {
-        synchronized(lock) {
-            if (syncQueued) return
-            syncQueued = true
-        }
+    private fun markDirty(urgent: Boolean) {
+        dirty = true
+        if (urgent) urgentPending = true
+    }
+
+    /** 由 KidApp 1 秒心跳调用：有脏数据、非播放中、过节流/退避窗口时才真正上传一次 */
+    fun tick() {
+        if (!dirty || busy) return
+        if (SmbPlaybackContext.playing) return
+        val now = System.currentTimeMillis()
+        val backoff = BackoffMath.retryDelayMs(failStreak)
+        if (backoff > 0L && now - lastTryAt < backoff) return
+        val gap = if (urgentPending) URGENT_THROTTLE_MS else NORMAL_THROTTLE_MS
+        if (lastUploadAt > 0L && now - lastUploadAt < gap) return
+
+        dirty = false
+        urgentPending = false
+        busy = true
+        lastTryAt = now
         PlaylistSync.submit {
             try {
                 uploadNow()
             } catch (e: Exception) {
-                Log.w(TAG, "每日学习记录上传异常（已忽略）: ${e.javaClass.simpleName}: ${e.message}")
+                failStreak += 1
+                dirty = true
+                Log.w(TAG, "每日学习记录上传失败（第 $failStreak 次，稍后退避重试）: ${e.javaClass.simpleName}: ${e.message}")
             } finally {
-                synchronized(lock) { syncQueued = false }
+                busy = false
             }
         }
     }
@@ -351,8 +394,13 @@ object DailyLogStore {
             LinkedHashMap(cache)
         }
         if (snap.isEmpty()) return
+        val bodyHash = RemoteCommand.sha256Hex(encodeDaysJson(snap).toByteArray(Charsets.UTF_8))
+        if (bodyHash == lastUploadedHash) return
         val bytes = encode(snap).toByteArray(Charsets.UTF_8)
         Smb.writeIsolated(nasCfg(), share(), remotePath(), bytes, WRITE_TIMEOUT_MS)
+        failStreak = 0
+        lastUploadAt = System.currentTimeMillis()
+        lastUploadedHash = bodyHash
         Log.i(TAG, "每日学习记录已同步到 NAS：${snap.size} 天，${bytes.size} 字节")
     }
 
@@ -386,6 +434,14 @@ object DailyLogStore {
         val root = JSONObject()
         root.put("version", 1)
         root.put("updatedAt", System.currentTimeMillis())
+        root.put("days", buildDaysObject(days))
+        return root.toString()
+    }
+
+    private fun encodeDaysJson(days: Map<String, DailyLogMath.DayRecord>): String =
+        buildDaysObject(days).toString()
+
+    private fun buildDaysObject(days: Map<String, DailyLogMath.DayRecord>): JSONObject {
         val daysObj = JSONObject()
         for ((d, rec) in days) {
             if (!StateMerge.isDayKey(d)) continue
@@ -401,8 +457,7 @@ object DailyLogStore {
             obj.put("watchMs", rec.watchMs)
             daysObj.put(d, obj)
         }
-        root.put("days", daysObj)
-        return root.toString()
+        return daysObj
     }
 
     private fun encodeCards(list: List<DailyLogMath.CardEntry>): JSONArray {

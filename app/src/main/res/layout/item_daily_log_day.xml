@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="8dp"
-    android:background="@drawable/card_bg"
+    android:background="@drawable/day_row_bg"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"

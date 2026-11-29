@@ -46,6 +46,7 @@ class ReportHubActivity : AppCompatActivity() {
     private var activeTab = TAB_DAILY
     private var days: List<DailyLogMath.DayRecord> = emptyList()
     private var selectedDayIdx = 0
+    private var dayAdapter: DayAdapter? = null
 
     private var dailyBadgeText = ""
     private var studyBadgeText = ""
@@ -66,9 +67,115 @@ class ReportHubActivity : AppCompatActivity() {
 
         b.rvDays.layoutManager = LinearLayoutManager(this)
         setupTabs()
+        setupDetailScroll()
         renderAll()
         selectTab(TAB_DAILY)
         b.tabDaily.post { b.tabDaily.requestFocus() }
+    }
+
+    private fun setupDetailScroll() {
+        val scrollStepPx = (220 * resources.displayMetrics.density).toInt().coerceAtLeast(180)
+        b.svDetail.setOnFocusChangeListener { _, _ -> updateDetailScrollHint() }
+        b.svDetail.setOnKeyListener { _, keyCode, event ->
+            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    b.svDetail.smoothScrollBy(0, scrollStepPx)
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (b.svDetail.scrollY > 0) {
+                        b.svDetail.smoothScrollBy(0, -scrollStepPx)
+                    } else {
+                        b.tabDaily.requestFocus()
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    focusSelectedDayRow()
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                else -> false
+            }
+        }
+
+        b.svWeekFindings.setOnFocusChangeListener { _, _ -> updateWeekScrollHint() }
+        b.svWeekFindings.setOnKeyListener { _, keyCode, event ->
+            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    b.svWeekFindings.smoothScrollBy(0, scrollStepPx)
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (b.svWeekFindings.scrollY > 0) {
+                        b.svWeekFindings.smoothScrollBy(0, -scrollStepPx)
+                    } else {
+                        b.tabWeek.requestFocus()
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    b.tabWeek.requestFocus()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun updateWeekScrollHint() {
+        b.svWeekFindings.post {
+            val child = b.svWeekFindings.getChildAt(0)
+            val canScroll = child != null && child.height > (b.svWeekFindings.height - b.svWeekFindings.paddingTop - b.svWeekFindings.paddingBottom)
+            when {
+                b.svWeekFindings.hasFocus() -> {
+                    b.tvWeekScrollHint.visibility = View.VISIBLE
+                    b.tvWeekScrollHint.text = getString(R.string.week_hint_scrolling)
+                }
+                canScroll -> {
+                    b.tvWeekScrollHint.visibility = View.VISIBLE
+                    b.tvWeekScrollHint.text = getString(R.string.week_hint_enter_scroll)
+                }
+                else -> {
+                    b.tvWeekScrollHint.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    private fun focusSelectedDayRow() {
+        val vh = b.rvDays.findViewHolderForAdapterPosition(selectedDayIdx)
+        if (vh != null) {
+            vh.itemView.requestFocus()
+        } else {
+            b.rvDays.scrollToPosition(selectedDayIdx)
+            b.rvDays.post {
+                b.rvDays.findViewHolderForAdapterPosition(selectedDayIdx)?.itemView?.requestFocus()
+                    ?: b.tabDaily.requestFocus()
+            }
+        }
+    }
+
+    private fun updateDetailScrollHint() {
+        b.svDetail.post {
+            val child = b.svDetail.getChildAt(0)
+            val canScroll = child != null && child.height > (b.svDetail.height - b.svDetail.paddingTop - b.svDetail.paddingBottom)
+            when {
+                b.svDetail.hasFocus() -> {
+                    b.tvDetailScrollHint.visibility = View.VISIBLE
+                    b.tvDetailScrollHint.text = getString(R.string.daily_log_hint_scrolling)
+                }
+                canScroll -> {
+                    b.tvDetailScrollHint.visibility = View.VISIBLE
+                    b.tvDetailScrollHint.text = getString(R.string.daily_log_hint_enter_detail)
+                }
+                else -> {
+                    b.tvDetailScrollHint.visibility = View.GONE
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -95,6 +202,8 @@ class ReportHubActivity : AppCompatActivity() {
         b.panelStudy.visibility = if (tabIdx == TAB_STUDY) View.VISIBLE else View.GONE
         b.panelWeek.visibility = if (tabIdx == TAB_WEEK) View.VISIBLE else View.GONE
         updateTabVisuals()
+        if (tabIdx == TAB_DAILY) updateDetailScrollHint()
+        if (tabIdx == TAB_WEEK) updateWeekScrollHint()
     }
 
     private fun updateTabVisuals() {
@@ -136,10 +245,17 @@ class ReportHubActivity : AppCompatActivity() {
         dailyBadgeText = getString(R.string.daily_log_summary_badge, completeCnt, partialCnt, noneCnt)
 
         if (selectedDayIdx >= days.size) selectedDayIdx = 0
-        b.rvDays.adapter = DayAdapter(days) { pos ->
+        val ad = DayAdapter(days) { pos ->
+            val prev = selectedDayIdx
             selectedDayIdx = pos
+            if (prev != pos) {
+                dayAdapter?.notifyItemChanged(prev)
+                dayAdapter?.notifyItemChanged(pos)
+            }
             renderDayDetail(days[pos])
         }
+        dayAdapter = ad
+        b.rvDays.adapter = ad
         if (days.isNotEmpty()) {
             renderDayDetail(days[selectedDayIdx])
         }
@@ -164,6 +280,7 @@ class ReportHubActivity : AppCompatActivity() {
             b.cardWords.visibility = View.GONE
             b.cardHanzi.visibility = View.GONE
             b.cardCorner.visibility = View.GONE
+            updateDetailScrollHint()
             return
         }
 
@@ -218,6 +335,7 @@ class ReportHubActivity : AppCompatActivity() {
             }
             b.tvCornerList.text = lines.joinToString("\n")
         }
+        updateDetailScrollHint()
     }
 
     private fun bindCardGroup(
@@ -407,6 +525,8 @@ class ReportHubActivity : AppCompatActivity() {
             }
             getString(R.string.week_half_prefix, joined)
         }
+        b.svWeekFindings.scrollTo(0, 0)
+        updateWeekScrollHint()
     }
 
     private fun playlistTitles(): Map<String, String> {
@@ -455,10 +575,13 @@ class ReportHubActivity : AppCompatActivity() {
                 )
             }
 
+            holder.root.isSelected = position == selectedDayIdx
             holder.root.nextFocusUpId = if (position == 0) R.id.tabDaily else View.NO_ID
+            holder.root.nextFocusRightId = R.id.svDetail
             holder.root.setOnClickListener {
                 val p = holder.bindingAdapterPosition
                 if (p in items.indices) onSelect(p)
+                b.svDetail.requestFocus()
             }
             holder.root.setOnFocusChangeListener { v, has ->
                 holder.bar.visibility = if (has) View.VISIBLE else View.INVISIBLE

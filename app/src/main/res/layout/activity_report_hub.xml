@@ -80,6 +80,7 @@
                 android:focusable="true"
                 android:nextFocusLeft="@id/tabStudy"
                 android:nextFocusRight="@id/tabWeek"
+                android:nextFocusDown="@id/svWeekFindings"
                 android:paddingStart="18dp"
                 android:paddingEnd="18dp"
                 android:paddingTop="7dp"
@@ -131,14 +132,22 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginStart="22dp"
-                android:fillViewport="true">
+                android:layout_marginStart="20dp"
+                android:background="@drawable/detail_scroll_bg"
+                android:clickable="true"
+                android:descendantFocusability="blocksDescendants"
+                android:fadeScrollbars="false"
+                android:fillViewport="true"
+                android:focusable="true"
+                android:padding="12dp"
+                android:scrollbarSize="5dp"
+                android:scrollbars="vertical">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingBottom="12dp">
+                    android:paddingBottom="10dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -146,28 +155,37 @@
                         android:background="@drawable/card_bg"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:padding="16dp">
+                        android:padding="13dp">
 
                         <TextView
                             android:id="@+id/tvDetailDay"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:textColor="@color/text_primary"
-                            android:textSize="22sp"
+                            android:textSize="21sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvDetailStatus"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="14dp"
-                            android:textSize="16sp"
+                            android:layout_marginStart="12dp"
+                            android:textSize="15sp"
                             android:textStyle="bold" />
 
                         <Space
                             android:layout_width="0dp"
                             android:layout_height="1dp"
                             android:layout_weight="1" />
+
+                        <TextView
+                            android:id="@+id/tvDetailScrollHint"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="14dp"
+                            android:textColor="@color/accent"
+                            android:textSize="13sp"
+                            android:visibility="gone" />
 
                         <TextView
                             android:id="@+id/tvDetailWatch"
@@ -181,9 +199,9 @@
                         android:id="@+id/tvEmptyDay"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
+                        android:layout_marginTop="12dp"
                         android:background="@drawable/card_bg"
-                        android:padding="22dp"
+                        android:padding="20dp"
                         android:text="@string/daily_log_empty_day"
                         android:textColor="@color/text_secondary"
                         android:textSize="16sp"
@@ -193,126 +211,126 @@
                         android:id="@+id/cardVideos"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="9dp"
                         android:background="@drawable/card_bg"
                         android:orientation="vertical"
-                        android:padding="16dp">
+                        android:padding="13dp">
 
                         <TextView
                             android:id="@+id/tvVideoTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:textColor="@color/text_primary"
-                            android:textSize="16sp"
+                            android:textSize="15sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvVideoList"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:lineSpacingExtra="5dp"
+                            android:layout_marginTop="6dp"
+                            android:lineSpacingExtra="4dp"
                             android:textColor="@color/text_secondary"
-                            android:textSize="15sp" />
+                            android:textSize="14sp" />
                     </LinearLayout>
 
                     <LinearLayout
                         android:id="@+id/cardWords"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="9dp"
                         android:background="@drawable/card_bg"
                         android:orientation="vertical"
-                        android:padding="16dp">
+                        android:padding="13dp">
 
                         <TextView
                             android:id="@+id/tvWordTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:textColor="@color/text_primary"
-                            android:textSize="16sp"
+                            android:textSize="15sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvWordKnow"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:lineSpacingExtra="4dp"
+                            android:layout_marginTop="6dp"
+                            android:lineSpacingExtra="3dp"
                             android:textColor="@color/done_green"
-                            android:textSize="15sp" />
+                            android:textSize="14sp" />
 
                         <TextView
                             android:id="@+id/tvWordUnknown"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:lineSpacingExtra="4dp"
+                            android:layout_marginTop="5dp"
+                            android:lineSpacingExtra="3dp"
                             android:textColor="#F87171"
-                            android:textSize="15sp" />
+                            android:textSize="14sp" />
                     </LinearLayout>
 
                     <LinearLayout
                         android:id="@+id/cardHanzi"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="9dp"
                         android:background="@drawable/card_bg"
                         android:orientation="vertical"
-                        android:padding="16dp">
+                        android:padding="13dp">
 
                         <TextView
                             android:id="@+id/tvHanziTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:textColor="@color/text_primary"
-                            android:textSize="16sp"
+                            android:textSize="15sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvHanziKnow"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:lineSpacingExtra="4dp"
+                            android:layout_marginTop="6dp"
+                            android:lineSpacingExtra="3dp"
                             android:textColor="@color/done_green"
-                            android:textSize="15sp" />
+                            android:textSize="14sp" />
 
                         <TextView
                             android:id="@+id/tvHanziUnknown"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:lineSpacingExtra="4dp"
+                            android:layout_marginTop="5dp"
+                            android:lineSpacingExtra="3dp"
                             android:textColor="#F87171"
-                            android:textSize="15sp" />
+                            android:textSize="14sp" />
                     </LinearLayout>
 
                     <LinearLayout
                         android:id="@+id/cardCorner"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="9dp"
                         android:background="@drawable/card_bg"
                         android:orientation="vertical"
-                        android:padding="16dp">
+                        android:padding="13dp">
 
                         <TextView
                             android:id="@+id/tvCornerTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:textColor="@color/text_primary"
-                            android:textSize="16sp"
+                            android:textSize="15sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvCornerList"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:lineSpacingExtra="5dp"
+                            android:layout_marginTop="6dp"
+                            android:lineSpacingExtra="4dp"
                             android:textColor="@color/text_secondary"
-                            android:textSize="15sp" />
+                            android:textSize="14sp" />
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
@@ -588,13 +606,13 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1.25"
+                android:layout_weight="1.1"
                 android:background="@drawable/card_bg"
                 android:orientation="vertical"
                 android:paddingStart="22dp"
                 android:paddingEnd="22dp"
-                android:paddingTop="16dp"
-                android:paddingBottom="12dp">
+                android:paddingTop="14dp"
+                android:paddingBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -660,18 +678,18 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:layout_marginTop="14dp"
+                android:layout_weight="1.15"
+                android:layout_marginTop="12dp"
                 android:orientation="horizontal">
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1"
+                    android:layout_weight="0.9"
                     android:background="@drawable/card_bg"
                     android:orientation="vertical"
-                    android:paddingStart="20dp"
-                    android:paddingEnd="20dp"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
                     android:paddingTop="14dp"
                     android:paddingBottom="14dp">
 
@@ -680,15 +698,17 @@
                         android:layout_height="wrap_content"
                         android:text="@string/week_card_checkin"
                         android:textColor="@color/text_primary"
-                        android:textSize="19sp" />
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvStreak"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="8dp"
                         android:textColor="@color/accent"
-                        android:textSize="26sp" />
+                        android:textSize="24sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvStreakSub"
@@ -697,46 +717,80 @@
                         android:layout_marginTop="6dp"
                         android:lineSpacingExtra="4dp"
                         android:textColor="@color/text_secondary"
-                        android:textSize="15sp" />
+                        android:textSize="14sp" />
                 </LinearLayout>
 
-                <LinearLayout
+                <ScrollView
+                    android:id="@+id/svWeekFindings"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_weight="1.35"
+                    android:layout_weight="1.5"
                     android:layout_marginStart="14dp"
-                    android:background="@drawable/card_bg"
-                    android:orientation="vertical"
-                    android:paddingStart="20dp"
-                    android:paddingEnd="20dp"
+                    android:background="@drawable/detail_scroll_bg"
+                    android:clickable="true"
+                    android:descendantFocusability="blocksDescendants"
+                    android:fadeScrollbars="false"
+                    android:fillViewport="true"
+                    android:focusable="true"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
                     android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingBottom="14dp"
+                    android:scrollbarSize="5dp"
+                    android:scrollbars="vertical">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/week_card_findings"
-                        android:textColor="@color/text_primary"
-                        android:textSize="19sp" />
-
-                    <TextView
-                        android:id="@+id/tvRepeat"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:lineSpacingExtra="4dp"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="15sp" />
+                        android:orientation="vertical">
 
-                    <TextView
-                        android:id="@+id/tvHalf"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:lineSpacingExtra="4dp"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="15sp" />
-                </LinearLayout>
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/week_card_findings"
+                                android:textColor="@color/text_primary"
+                                android:textSize="18sp"
+                                android:textStyle="bold" />
+
+                            <Space
+                                android:layout_width="0dp"
+                                android:layout_height="1dp"
+                                android:layout_weight="1" />
+
+                            <TextView
+                                android:id="@+id/tvWeekScrollHint"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textColor="@color/accent"
+                                android:textSize="12sp"
+                                android:visibility="gone" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvRepeat"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:lineSpacingExtra="4dp"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/tvHalf"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:lineSpacingExtra="4dp"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                </ScrollView>
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
