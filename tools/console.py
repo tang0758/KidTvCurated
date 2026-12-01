@@ -336,6 +336,196 @@ def check_write_conflict(old_text: str | None, expected_base_hash: str, force: b
         )
 
 
+def _is_sharing_violation(err: Exception) -> bool:
+    s = str(err).upper()
+    return "0XC0000043" in s or "SHARING_VIOLATION" in s
+
+
+def _smb2_rename_replace(c, share: str, old_path: str, new_path: str, timeout: int = 30) -> bool:
+    """SMB2 原子替换改名（ReplaceIfExists=1），即使目标文件正被只读句柄占用也能成功替换。"""
+    if not getattr(c, "is_using_smb2", False):
+        return False
+    try:
+        import struct
+        from smb.base import _PendingRequest
+        from smb.smb2_constants import SMB2_INFO_FILE, SMB2_OPLOCK_LEVEL_NONE
+        from smb.smb2_structs import (
+            SMB2CloseRequest,
+            SMB2CreateRequest,
+            SMB2Message,
+            SMB2SetInfoRequest,
+        )
+        from smb.smb_constants import (
+            DELETE,
+            FILE_NON_DIRECTORY_FILE,
+            FILE_OPEN,
+            FILE_READ_ATTRIBUTES,
+            FILE_SHARE_DELETE,
+            FILE_SHARE_READ,
+            FILE_SHARE_WRITE,
+            FILE_SYNCHRONOUS_IO_NONALERT,
+            SEC_IMPERSONATE,
+            SYNCHRONIZE,
+        )
+    except Exception:
+        return False
+
+    old_smb = norm(old_path).replace("/", "\\").strip("\\")
+    new_smb = norm(new_path).replace("/", "\\").strip("\\")
+    if share not in getattr(c, "connected_trees", {}):
+        c.getAttributes(share, norm(old_path), timeout=timeout)
+    tid = c.connected_trees[share]
+    expiry = time.time() + timeout
+    state: dict = {"done": False, "status": None, "err": None}
+
+    def on_close(msg, **kw):
+        state["done"] = True
+
+    def on_rename(msg, **kw):
+        state["status"] = msg.status
+        cm = SMB2Message(SMB2CloseRequest(kw["fid"]))
+        cm.tid = tid
+        c._sendSMBMessage(cm)
+        c.pending_requests[cm.mid] = _PendingRequest(
+            cm.mid, int(expiry), on_close, lambda e: state.update(done=True, err=e), tid=tid
+        )
+
+    def on_open(msg, **kw):
+        if msg.status != 0:
+            state["status"] = msg.status
+            state["done"] = True
+            return
+        fid = msg.payload.fid
+        # SMB2_FILE_RENAME_INFO: ReplaceIfExists(1)=1, Reserved(7)=0, RootDirectory(8)=0, FileNameLength(4), FileName(UTF-16LE)
+        data = b"\x01" + (b"\x00" * 15) + struct.pack("<I", len(new_smb) * 2) + new_smb.encode("UTF-16LE")
+        mr = SMB2Message(
+            SMB2SetInfoRequest(
+                fid,
+                additional_info=0,
+                info_type=SMB2_INFO_FILE,
+                file_info_class=0x0A,
+                data=data,
+            )
+        )
+        mr.tid = tid
+        c._sendSMBMessage(mr)
+        c.pending_requests[mr.mid] = _PendingRequest(
+            mr.mid, int(expiry), on_rename, lambda e: state.update(done=True, err=e), tid=tid, fid=fid
+        )
+
+    mo = SMB2Message(
+        SMB2CreateRequest(
+            old_smb,
+            file_attributes=0,
+            access_mask=DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            share_access=FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            oplock=SMB2_OPLOCK_LEVEL_NONE,
+            impersonation=SEC_IMPERSONATE,
+            create_options=FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE,
+            create_disp=FILE_OPEN,
+        )
+    )
+    mo.tid = tid
+    c._sendSMBMessage(mo)
+    c.pending_requests[mo.mid] = _PendingRequest(
+        mo.mid, int(expiry), on_open, lambda e: state.update(done=True, err=e), tid=tid
+    )
+    while not state["done"]:
+        rem = expiry - time.time()
+        if rem <= 0:
+            break
+        c._pollForNetBIOSPacket(min(1.0, max(0.05, rem)))
+    if state["err"] is not None:
+        raise state["err"]
+    return state["done"] and state["status"] == 0
+
+
+def _store_file_resilient(
+    c,
+    share: str,
+    path: str,
+    payload: bytes,
+    *,
+    timeout: int = 40,
+    atomic: bool = True,
+    retries: int = 4,
+    sleep_fn=time.sleep,
+    reconnect_fn=None,
+):
+    """稳健写入 SMB 文件：优先写同目录 .tmp 再 SMB2 ReplaceIfExists=1 原子替换，遇 0xC0000043 自动短退避重试；返回当前可用的 SMB 连接。"""
+    delays = (0.3, 0.7, 1.2)
+    can_atomic = atomic and (
+        getattr(c, "is_using_smb2", False) or callable(getattr(c, "rename", None))
+    )
+    clean_path = norm(path)
+    parts = clean_path.rsplit("/", 1)
+    tmp_path = (f"{parts[0]}/.{parts[1]}.tmp" if len(parts) == 2 and parts[0] else f"/.{parts[-1]}.tmp")
+
+    def close_quietly(conn):
+        try:
+            if conn is not None and callable(getattr(conn, "close", None)):
+                conn.close()
+        except Exception:
+            pass
+
+    def reset_conn(conn):
+        if reconnect_fn is None:
+            return conn
+        close_quietly(conn)
+        return reconnect_fn()
+
+    def cleanup_tmp(conn):
+        try:
+            if callable(getattr(conn, "deleteFiles", None)):
+                conn.deleteFiles(share, tmp_path, timeout=10)
+        except Exception:
+            pass
+
+    last_err: Exception | None = None
+    for attempt in range(max(1, retries)):
+        try:
+            if can_atomic:
+                c.storeFile(share, tmp_path, io.BytesIO(payload), timeout=timeout)
+                if callable(getattr(c, "getAttributes", None)):
+                    attrs = c.getAttributes(share, tmp_path, timeout=min(timeout, 15))
+                    if getattr(attrs, "file_size", len(payload)) != len(payload):
+                        cleanup_tmp(c)
+                        raise SmbError(
+                            f"临时文件写入不完整（{getattr(attrs, 'file_size', -1)} / {len(payload)} 字节），已保护原文件不被覆盖"
+                        )
+                replaced = False
+                try:
+                    if getattr(c, "is_using_smb2", False):
+                        replaced = _smb2_rename_replace(c, share, tmp_path, clean_path, timeout=timeout)
+                    elif callable(getattr(c, "rename", None)):
+                        c.rename(share, tmp_path, clean_path)
+                        replaced = True
+                except Exception:
+                    replaced = False
+                if replaced:
+                    return c
+                # 原始 SMB2 包收发失败或未完成时，先重置连接，绝不在同一条可能失步的 socket 上继续读写
+                c = reset_conn(c)
+                try:
+                    c.storeFile(share, clean_path, io.BytesIO(payload), timeout=timeout)
+                    return c
+                finally:
+                    cleanup_tmp(c)
+            else:
+                c.storeFile(share, path, io.BytesIO(payload), timeout=timeout)
+                return c
+        except Exception as e:
+            last_err = e
+            if _is_sharing_violation(e) and attempt + 1 < retries:
+                c = reset_conn(c)
+                sleep_fn(delays[min(attempt, len(delays) - 1)])
+                continue
+            raise
+    if last_err is not None:
+        raise last_err
+    return c
+
+
 def write_remote(
     cfg: dict, text: str, expected_base_hash: str = "", force: bool = False
 ) -> tuple[str, str]:
@@ -356,13 +546,26 @@ def write_remote(
         except Exception:
             pass
         if old_bytes is not None:
-            check_write_conflict(old_bytes.decode("utf-8-sig"), expected_base_hash, force=force)
+            old_text = old_bytes.decode("utf-8-sig")
+            check_write_conflict(old_text, expected_base_hash, force=force)
+            # 仅当旧文件本身是合法 JSON 时才覆盖 tv.backup.json，防止坏文件冲掉好备份
             try:
-                c.storeFile(share, parent + "/tv.backup.json", io.BytesIO(old_bytes), timeout=30)
+                json.loads(old_text)
+                c = _store_file_resilient(
+                    c,
+                    share,
+                    parent + "/tv.backup.json",
+                    old_bytes,
+                    timeout=30,
+                    atomic=False,
+                    reconnect_fn=lambda: smb(cfg),
+                )
             except Exception:
                 pass
         payload = text.encode("utf-8")
-        c.storeFile(share, path, io.BytesIO(payload), timeout=40)
+        c = _store_file_resilient(
+            c, share, path, payload, timeout=40, atomic=True, reconnect_fn=lambda: smb(cfg)
+        )
         back = io.BytesIO()
         c.retrieveFile(share, path, back, timeout=30)
         if len(back.getvalue()) != len(payload):
@@ -374,6 +577,8 @@ def write_remote(
     except (ConflictError, SmbError):
         raise
     except Exception as e:
+        if _is_sharing_violation(e):
+            raise SmbError("写入失败：NAS 上的 tv.json 正被电视或其它设备短暂占用（0xC0000043），请 2 秒后再点一次保存")
         raise SmbError(f"写入失败：{e}")
     finally:
         c.close()
@@ -538,14 +743,15 @@ def compute_daily_log(
         word_done = bool(r.get("wordDone"))
         hanzi_done = bool(r.get("hanziDone"))
         video_done = bool(r.get("videoDone"))
+        poem_done = bool(r.get("poemDone"))
         watch_ms = max(
             int(r.get("watchMs") or 0),
             int(longs.get(f"watch_{day_key}") or 0),
         )
         has_activity = bool(
-            words or hanzi or videos or poems or arts or word_done or hanzi_done or video_done
+            words or hanzi or videos or poems or arts or word_done or hanzi_done or video_done or poem_done
         )
-        if word_done and hanzi_done and video_done:
+        if word_done and hanzi_done and video_done and poem_done:
             status = "complete"
         elif has_activity:
             status = "partial"
@@ -562,6 +768,7 @@ def compute_daily_log(
             "wordDone": word_done,
             "hanziDone": hanzi_done,
             "videoDone": video_done,
+            "poemDone": poem_done,
             "watchMs": watch_ms,
             "watchMin": int(watch_ms // 60000),
         }
@@ -1109,7 +1316,9 @@ def save_learning_data(cfg: dict, payload: dict) -> dict:
             "cards": cards,
         }
         text = json.dumps(out, ensure_ascii=False, indent=2) + "\n"
-        c.storeFile(share, LEARNING_PATH, io.BytesIO(text.encode("utf-8")), timeout=20)
+        c = _store_file_resilient(
+            c, share, LEARNING_PATH, text.encode("utf-8"), timeout=20, atomic=True, reconnect_fn=lambda: smb(cfg)
+        )
     finally:
         c.close()
     return {

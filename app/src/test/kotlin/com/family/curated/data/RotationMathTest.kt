@@ -39,4 +39,36 @@ class RotationMathTest {
         assertEquals(4, rolled.dayIndex)
         assertEquals("2026-11-24", rolled.lastDay)
     }
+
+    @Test
+    fun `resetToken变化时同日立即归零且次日正常推进`() {
+        val prev = RotationMath.State(dayIndex = 6, lastDay = "2026-12-01", folder = "RAZ/AA")
+        val reset = RotationMath.advance(prev, "RAZ/AA", "2026-12-01", resetToken = "2026-12-01T21:05:00Z")
+        assertEquals(0, reset.dayIndex)
+        assertEquals("2026-12-01T21:05:00Z", reset.resetToken)
+
+        // 同日再次刷新不推进
+        val sameDay = RotationMath.advance(reset, "RAZ/AA", "2026-12-01", resetToken = "2026-12-01T21:05:00Z")
+        assertEquals(0, sameDay.dayIndex)
+
+        // 次日正常 +1
+        val nextDay = RotationMath.advance(sameDay, "RAZ/AA", "2026-12-02", resetToken = "2026-12-01T21:05:00Z")
+        assertEquals(1, nextDay.dayIndex)
+    }
+
+    @Test
+    fun `自选起始集数生效并支持循环取模`() {
+        val prev = RotationMath.State(dayIndex = 3, lastDay = "2026-12-01", folder = "RAZ/AA")
+        val jumped = RotationMath.advance(prev, "RAZ/AA", "2026-12-01", startEpisode = 5)
+        assertEquals(0, jumped.dayIndex)
+        assertEquals(5, jumped.startEpisode)
+
+        // 总共 20 集、每天 2 集、从第 5 集（下标 4）开始
+        assertEquals(4, RotationMath.startOffset(dayIndex = 0, count = 2, totalSize = 20, startEpisode = 5))
+        assertEquals(6, RotationMath.startOffset(dayIndex = 1, count = 2, totalSize = 20, startEpisode = 5))
+        // 第 8 天回到下标 0（第 1 集）
+        assertEquals(0, RotationMath.startOffset(dayIndex = 8, count = 2, totalSize = 20, startEpisode = 5))
+        // 起始集数超过总数时安全取模
+        assertEquals(0, RotationMath.startOffset(dayIndex = 0, count = 2, totalSize = 20, startEpisode = 21))
+    }
 }

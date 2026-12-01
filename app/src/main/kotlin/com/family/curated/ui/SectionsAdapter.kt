@@ -26,6 +26,7 @@ class SectionsAdapter(
     private var skipGate: Boolean = false,
     private val onWordCheckInClick: () -> Unit,
     private val onHanziCheckInClick: () -> Unit,
+    private val onPoemCheckInClick: () -> Unit,
     private val onItemClick: (Section, Item) -> Unit,
     private val onItemFocus: ((Section, Item) -> Unit)? = null,
     private val onItemLongClick: ((Section, Item) -> Boolean)? = null
@@ -85,6 +86,16 @@ class SectionsAdapter(
         return doneCnt to queue.size
     }
 
+    /** 今日古诗打卡进度 (已完成数, 总数) */
+    fun poemProgressToday(): Pair<Int, Int> {
+        val dayKey = ClockGuard.day()
+        val allPoems = LearningLibrary.loadPoemCards(Extras.learning())
+        val queue = Extras.ensureTodayPoemQueue(allPoems, WordCheckInMath.DEFAULT_DAILY_POEM_COUNT, dayKey)
+        val answered = Extras.poemAnswered(dayKey)
+        val doneCnt = queue.count { it in answered }
+        return doneCnt to queue.size
+    }
+
     /** 今日单词打卡是否已完成（FR-35 并列门禁） */
     fun wordDoneToday(): Boolean {
         val (allWords, dailyCount) = LearningLibrary.loadOnlineWords(Store.cachedLearningJson)
@@ -97,7 +108,30 @@ class SectionsAdapter(
         return Extras.isHanziDoneToday(allHanzi, WordCheckInMath.DEFAULT_DAILY_COUNT, ClockGuard.day())
     }
 
-    /** 某个分区是否已解锁（视频必看 + 每日英语打卡 + 每日汉字打卡并列门禁） */
+    /** 今日古诗打卡是否已完成（四重并列门禁） */
+    fun poemDoneToday(): Boolean {
+        val allPoems = LearningLibrary.loadPoemCards(Extras.learning())
+        return Extras.isPoemDoneToday(allPoems, WordCheckInMath.DEFAULT_DAILY_POEM_COUNT, ClockGuard.day())
+    }
+
+    /** 未解锁时的打卡缺项提示（供分区徽章与点击提示共用） */
+    fun missingCheckInHint(): String {
+        val missing = ArrayList<String>(3)
+        if (!wordDoneToday()) missing.add(ctx.getString(R.string.checkin_name_word))
+        if (!hanziDoneToday()) missing.add(ctx.getString(R.string.checkin_name_hanzi))
+        if (!poemDoneToday()) missing.add(ctx.getString(R.string.checkin_name_poem))
+        return when {
+            missing.isEmpty() -> ctx.getString(R.string.word_need_checkin)
+            missing.size == 1 -> when {
+                !wordDoneToday() -> ctx.getString(R.string.word_need_checkin)
+                !hanziDoneToday() -> ctx.getString(R.string.hanzi_need_checkin)
+                else -> ctx.getString(R.string.poem_need_checkin)
+            }
+            else -> ctx.getString(R.string.checkin_need_list, missing.joinToString("、"))
+        }
+    }
+
+    /** 某个分区是否已解锁（视频必看 + 每日英语 + 每日汉字 + 每日古诗 四重并列门禁） */
     fun isUnlocked(section: Section): Boolean {
         if (skipGate) return true
         val req = section.requires ?: return true
@@ -109,7 +143,9 @@ class SectionsAdapter(
             wordCheckInEnabled = true,
             wordDoneToday = wordDoneToday(),
             hanziCheckInEnabled = true,
-            hanziDoneToday = hanziDoneToday()
+            hanziDoneToday = hanziDoneToday(),
+            poemCheckInEnabled = true,
+            poemDoneToday = poemDoneToday()
         )
     }
 
@@ -150,6 +186,8 @@ class SectionsAdapter(
         val wordStatus: TextView = v.findViewById(R.id.tvWordEntryStatus)
         val hanziCard: View = v.findViewById(R.id.cardHanziCheckIn)
         val hanziStatus: TextView = v.findViewById(R.id.tvHanziEntryStatus)
+        val poemCard: View = v.findViewById(R.id.cardPoemCheckIn)
+        val poemStatus: TextView = v.findViewById(R.id.tvPoemEntryStatus)
     }
 
     inner class SectionVH(v: View) : RecyclerView.ViewHolder(v) {
@@ -188,15 +226,7 @@ class SectionsAdapter(
                 val req = section.requires?.let { key -> playlist.sections.firstOrNull { it.key == key } }
                 val left = req?.items?.count { !Store.isDoneToday(it.key()) } ?: 0
                 if (left > 0) "还差 $left 个才解锁"
-                else {
-                    val wDone = wordDoneToday()
-                    val hDone = hanziDoneToday()
-                    when {
-                        !wDone && !hDone -> ctx.getString(R.string.checkin_need_both)
-                        !wDone -> ctx.getString(R.string.word_need_checkin)
-                        else -> ctx.getString(R.string.hanzi_need_checkin)
-                    }
-                }
+                else missingCheckInHint()
             }
             section.gate && total > 0 -> "必修 $doneCount/$total"
             total > 0 -> "$total 个"
@@ -276,6 +306,25 @@ class SectionsAdapter(
         }
         holder.hanziCard.setOnClickListener { onHanziCheckInClick() }
         holder.hanziCard.setOnFocusChangeListener { v, has ->
+            v.animate().scaleX(if (has) 1.02f else 1f).scaleY(if (has) 1.03f else 1f)
+                .setDuration(120).start()
+        }
+
+        // 右卡：每日古诗打卡
+        val allPoems = LearningLibrary.loadPoemCards(Extras.learning())
+        val pQueue = Extras.ensureTodayPoemQueue(allPoems, WordCheckInMath.DEFAULT_DAILY_POEM_COUNT, dayKey)
+        val pAnswered = Extras.poemAnswered(dayKey)
+        val pDoneCount = pQueue.count { it in pAnswered }
+        val pTotal = pQueue.size
+        if (pTotal == 0 || pDoneCount >= pTotal) {
+            holder.poemStatus.text = ctx.getString(R.string.poem_entry_done, Extras.poemStreak())
+            holder.poemStatus.setTextColor(ctx.getColor(R.color.done_green))
+        } else {
+            holder.poemStatus.text = ctx.getString(R.string.poem_entry_progress, pDoneCount, pTotal)
+            holder.poemStatus.setTextColor(ctx.getColor(R.color.accent))
+        }
+        holder.poemCard.setOnClickListener { onPoemCheckInClick() }
+        holder.poemCard.setOnFocusChangeListener { v, has ->
             v.animate().scaleX(if (has) 1.02f else 1f).scaleY(if (has) 1.03f else 1f)
                 .setDuration(120).start()
         }

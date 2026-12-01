@@ -306,6 +306,9 @@ class MainActivity : AppCompatActivity() {
                         .putExtra(WordCheckInActivity.EXTRA_MODE, WordCheckInActivity.MODE_HANZI)
                 )
             },
+            onPoemCheckInClick = {
+                startActivity(Intent(this, PoemCheckInActivity::class.java))
+            },
             onItemClick = { section, item -> onItemClick(section, item) },
             onItemFocus = { section, item ->
                 lastFocusSection = section.key
@@ -385,13 +388,16 @@ class MainActivity : AppCompatActivity() {
         val videoDoneCount = (total - left).coerceAtLeast(0)
         val (wordDoneCount, wordTotal) = a.wordProgressToday()
         val (hanziDoneCount, hanziTotal) = a.hanziProgressToday()
+        val (poemDoneCount, poemTotal) = a.poemProgressToday()
 
         val videoAllDone = total > 0 && left == 0
         val wordAllDone = wordTotal > 0 && wordDoneCount >= wordTotal
         val hanziAllDone = hanziTotal > 0 && hanziDoneCount >= hanziTotal
-        val allDailyDone = (total == 0 || videoAllDone) && (wordTotal == 0 || wordAllDone) && (hanziTotal == 0 || hanziAllDone)
+        val poemAllDone = poemTotal > 0 && poemDoneCount >= poemTotal
+        val allDailyDone = (total == 0 || videoAllDone) && (wordTotal == 0 || wordAllDone) &&
+            (hanziTotal == 0 || hanziAllDone) && (poemTotal == 0 || poemAllDone)
 
-        b.tvGreeting.text = if (allDailyDone && (total > 0 || wordTotal > 0 || hanziTotal > 0)) {
+        b.tvGreeting.text = if (allDailyDone && (total > 0 || wordTotal > 0 || hanziTotal > 0 || poemTotal > 0)) {
             listOf(
                 "今天的都做完啦", "太棒了，全部完成", "今天也坚持住了",
                 "盖章成功，去领勋章", "做得好，可以去挑片啦"
@@ -442,6 +448,21 @@ class MainActivity : AppCompatActivity() {
             b.tvStatHanzi.setTextColor(c)
         } else {
             b.chipHanzi.visibility = View.GONE
+        }
+
+        // 今日状态摘要条：古诗打卡
+        if (poemTotal > 0) {
+            val c = if (poemAllDone) getColor(R.color.done_green) else android.graphics.Color.parseColor("#F4A261")
+            b.chipPoem.visibility = View.VISIBLE
+            b.icPoem.setTextColor(c)
+            b.icPoem.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
+            b.tvStatPoem.text = getString(
+                if (poemAllDone) R.string.home_stat_ratio_done else R.string.home_stat_ratio,
+                poemDoneCount, poemTotal
+            )
+            b.tvStatPoem.setTextColor(c)
+        } else {
+            b.chipPoem.visibility = View.GONE
         }
 
         // 今日状态栏：今日观看时长 / 每日上限
@@ -566,13 +587,7 @@ class MainActivity : AppCompatActivity() {
             val msg = if (left > 0) {
                 "先做完上面那 $left 个，就能看了"
             } else {
-                val wDone = adapter?.wordDoneToday() ?: true
-                val hDone = adapter?.hanziDoneToday() ?: true
-                when {
-                    !wDone && !hDone -> getString(R.string.checkin_need_both)
-                    !wDone -> getString(R.string.word_need_checkin)
-                    else -> getString(R.string.hanzi_need_checkin)
-                }
+                adapter?.missingCheckInHint() ?: getString(R.string.word_need_checkin)
             }
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             return

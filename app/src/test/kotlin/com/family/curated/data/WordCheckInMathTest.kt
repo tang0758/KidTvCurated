@@ -59,25 +59,19 @@ class WordCheckInMathTest {
         val today = "2026-11-18"
         val cards = (1..16).map { w("w$it") }
         val mem = mutableMapOf<String, WordCheckInMath.MemoryState>()
-        // w1..w2: 毕业（stage 4 不再显示）
         mem["word_w1"] = WordCheckInMath.MemoryState(stage = 4, dueDayNum = 20300101L, mastery = CardMastery.MASTERED)
         mem["word_w2"] = WordCheckInMath.MemoryState(stage = 4, dueDayNum = 20300101L, mastery = CardMastery.MASTERED)
-        // w3..w10: 8 个全部是今天到期的复习词（其中 w3 是 💔 不认识）
         mem["word_w3"] = WordCheckInMath.MemoryState(stage = 0, dueDayNum = 20261118L, mastery = CardMastery.LEARNING)
         for (i in 4..10) {
             mem["word_w$i"] = WordCheckInMath.MemoryState(stage = 2, dueDayNum = 20261118L, mastery = CardMastery.UNMARKED)
         }
-        // w11..w16: 6 个新词（不在 mem 中）
 
         val picked = WordCheckInMath.pickDailyWords(cards, mem, today, count = 10, seed = 42L)
         assertEquals(10, picked.size)
         val pickedIds = picked.map { it.id }.toSet()
-        // 毕业词绝不出现在还有未学/复习词的队列中
         assertFalse("word_w1" in pickedIds)
         assertFalse("word_w2" in pickedIds)
-        // 💔 不认识词必中
         assertTrue("word_w3" in pickedIds)
-        // 至少保留 6 个名额给新词
         val newSet = (11..16).map { "word_w$it" }.toSet()
         val newPickedCount = pickedIds.count { it in newSet }
         assertEquals(6, newPickedCount)
@@ -134,16 +128,16 @@ class WordCheckInMathTest {
     }
 
     @Test
-    fun `canUnlockDailyGate requires both video gate and word check-in`() {
+    fun `canUnlockDailyGate requires video, word, hanzi and poem gates`() {
         assertTrue(WordCheckInMath.canUnlockDailyGate(true, true, true, true))
         assertFalse(WordCheckInMath.canUnlockDailyGate(true, true, true, false))
         assertFalse(WordCheckInMath.canUnlockDailyGate(true, false, true, true))
         assertTrue(WordCheckInMath.canUnlockDailyGate(false, false, true, true))
         assertFalse(WordCheckInMath.canUnlockDailyGate(false, false, true, false))
-        // 三重并列门禁：视频必看 + 英语打卡 + 汉字打卡
-        assertTrue(WordCheckInMath.canUnlockDailyGate(true, true, true, true, true, true))
-        assertFalse(WordCheckInMath.canUnlockDailyGate(true, true, true, true, true, false))
-        assertFalse(WordCheckInMath.canUnlockDailyGate(true, true, true, false, true, true))
+        assertTrue(WordCheckInMath.canUnlockDailyGate(true, true, true, true, true, true, true, true))
+        assertFalse(WordCheckInMath.canUnlockDailyGate(true, true, true, true, true, true, true, false))
+        assertFalse(WordCheckInMath.canUnlockDailyGate(true, true, true, true, true, false, true, true))
+        assertFalse(WordCheckInMath.canUnlockDailyGate(true, true, true, false, true, true, true, true))
     }
 
     @Test
@@ -173,5 +167,33 @@ class WordCheckInMathTest {
         )
         assertEquals(setOf("text_ku", "text_xiao"), picked.map { it.id }.toSet())
         assertEquals(2, picked.size)
+    }
+
+    @Test
+    fun `pickDailyWords supports POEM card type with daily count 1 and Ebbinghaus rotation`() {
+        val poems = listOf(
+            LearningCard(CardType.POEM, "静夜思", id = "poem_jys"),
+            LearningCard(CardType.POEM, "春晓", id = "poem_cx"),
+            LearningCard(CardType.WORD, "apple", id = "word_apple")
+        )
+        val mem = mutableMapOf<String, WordCheckInMath.MemoryState>()
+        val day1 = WordCheckInMath.pickDailyWords(
+            poems, mem, "2026-11-30", count = 1, seed = 1L, targetType = CardType.POEM
+        )
+        assertEquals(listOf("poem_jys"), day1.map { it.id })
+
+        val know = WordCheckInMath.nextMemory(0, WordCheckInMath.Action.KNOW, "2026-11-30")
+        mem["poem_jys"] = WordCheckInMath.MemoryState(know.nextStage, know.nextDueDayNum, know.nextMastery)
+        val day2 = WordCheckInMath.pickDailyWords(
+            poems, mem, "2026-12-01", count = 1, seed = 2L, targetType = CardType.POEM
+        )
+        assertEquals(listOf("poem_cx"), day2.map { it.id })
+
+        val unk = WordCheckInMath.nextMemory(0, WordCheckInMath.Action.UNKNOWN, "2026-12-01")
+        mem["poem_cx"] = WordCheckInMath.MemoryState(unk.nextStage, unk.nextDueDayNum, unk.nextMastery)
+        val day3 = WordCheckInMath.pickDailyWords(
+            poems, mem, "2026-12-02", count = 1, seed = 3L, targetType = CardType.POEM
+        )
+        assertEquals(listOf("poem_cx"), day3.map { it.id })
     }
 }

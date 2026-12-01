@@ -279,6 +279,7 @@ class ReportHubActivity : AppCompatActivity() {
             b.cardVideos.visibility = View.GONE
             b.cardWords.visibility = View.GONE
             b.cardHanzi.visibility = View.GONE
+            b.cardPoems.visibility = View.GONE
             b.cardCorner.visibility = View.GONE
             updateDetailScrollHint()
             return
@@ -288,7 +289,8 @@ class ReportHubActivity : AppCompatActivity() {
         b.cardVideos.visibility = View.VISIBLE
         b.cardWords.visibility = View.VISIBLE
         b.cardHanzi.visibility = View.VISIBLE
-        b.cardCorner.visibility = View.VISIBLE
+        b.cardPoems.visibility = View.VISIBLE
+        b.cardCorner.visibility = if (rec.arts.isNotEmpty()) View.VISIBLE else View.GONE
 
         b.tvVideoTitle.text = getString(
             if (rec.videoDone) R.string.daily_log_sec_video_done else R.string.daily_log_sec_video,
@@ -319,21 +321,20 @@ class ReportHubActivity : AppCompatActivity() {
             normalTitleRes = R.string.daily_log_sec_hanzi
         )
 
-        val cornerCount = rec.poems.size + rec.arts.size
-        b.tvCornerTitle.text = getString(R.string.daily_log_sec_corner, cornerCount)
-        if (cornerCount == 0) {
-            b.tvCornerList.text = getString(R.string.daily_log_none_item)
-        } else {
-            val lines = ArrayList<String>(2)
-            if (rec.poems.isNotEmpty()) {
-                val joined = rec.poems.joinToString("  ") { formatCornerItem(it) }
-                lines.add(getString(R.string.daily_log_corner_poem_row, joined))
-            }
-            if (rec.arts.isNotEmpty()) {
-                val joined = rec.arts.joinToString("  ") { formatCornerItem(it) }
-                lines.add(getString(R.string.daily_log_corner_art_row, joined))
-            }
-            b.tvCornerList.text = lines.joinToString("\n")
+        bindCardGroup(
+            entries = rec.poems,
+            done = rec.poemDone,
+            titleTv = b.tvPoemLogTitle,
+            knowTv = b.tvPoemLogKnow,
+            unknownTv = b.tvPoemLogUnknown,
+            doneTitleRes = R.string.daily_log_sec_poem_done,
+            normalTitleRes = R.string.daily_log_sec_poem
+        )
+
+        if (rec.arts.isNotEmpty()) {
+            b.tvCornerTitle.text = getString(R.string.daily_log_sec_art, rec.arts.size)
+            val joined = rec.arts.joinToString("  ") { formatCornerItem(it) }
+            b.tvCornerList.text = joined
         }
         updateDetailScrollHint()
     }
@@ -349,9 +350,14 @@ class ReportHubActivity : AppCompatActivity() {
     ) {
         titleTv.text = getString(if (done) doneTitleRes else normalTitleRes, entries.size)
         val knowList = entries.filter {
-            it.outcome == DailyLogMath.OUTCOME_KNOW || it.outcome == DailyLogMath.OUTCOME_GRADUATE
+            it.outcome == DailyLogMath.OUTCOME_KNOW ||
+                it.outcome == DailyLogMath.OUTCOME_GRADUATE ||
+                it.outcome == DailyLogMath.OUTCOME_MASTERED
         }
-        val unknownList = entries.filter { it.outcome == DailyLogMath.OUTCOME_UNKNOWN }
+        val unknownList = entries.filter {
+            it.outcome == DailyLogMath.OUTCOME_UNKNOWN ||
+                it.outcome == DailyLogMath.OUTCOME_LEARNING
+        }
 
         if (entries.isEmpty()) {
             knowTv.visibility = View.VISIBLE
@@ -570,8 +576,8 @@ class ReportHubActivity : AppCompatActivity() {
                 else getString(R.string.daily_log_meta_none)
             } else {
                 getString(
-                    R.string.daily_log_meta_counts,
-                    rec.words.size, rec.hanzi.size, rec.videos.size, mins
+                    R.string.daily_log_meta_counts_v2,
+                    rec.words.size, rec.hanzi.size, rec.poems.size, rec.videos.size, mins
                 )
             }
 

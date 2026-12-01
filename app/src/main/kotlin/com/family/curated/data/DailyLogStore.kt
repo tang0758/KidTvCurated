@@ -77,9 +77,12 @@ object DailyLogStore {
      */
     fun backfillFromLocal(todayDay: String = ClockGuard.day()) {
         val (allWords, dailyCount) = LearningLibrary.loadOnlineWords(Store.cachedLearningJson)
-        val allHanzi = LearningLibrary.loadHanziCards(Extras.learning())
+        val learning = Extras.learning()
+        val allHanzi = LearningLibrary.loadHanziCards(learning)
+        val allPoems = LearningLibrary.loadPoemCards(learning)
         val wordById = allWords.associateBy { LearningMath.cardId(it) }
         val hanziById = allHanzi.associateBy { LearningMath.cardId(it) }
+        val poemById = allPoems.associateBy { LearningMath.cardId(it) }
 
         fun inferOutcome(cid: String): String {
             val mem = Extras.wordMemory(cid)
@@ -92,17 +95,22 @@ object DailyLogStore {
 
         val wordDoneDays = Extras.allWordDoneDays()
         val hanziDoneDays = Extras.allHanziDoneDays()
+        val poemDoneDays = Extras.allPoemDoneDays()
         val wordStamps = Extras.wordStamps()
         val hanziStamps = Extras.hanziStamps()
+        val poemStamps = Extras.poemStamps()
         val videoStamps = Extras.stamps()
         val todayWordDone = allWords.isNotEmpty() && Extras.isWordDoneToday(allWords, dailyCount, todayDay)
         val todayHanziDone = allHanzi.isNotEmpty() && Extras.isHanziDoneToday(allHanzi, WordCheckInMath.DEFAULT_DAILY_COUNT, todayDay)
+        val todayPoemDone = allPoems.isNotEmpty() && Extras.isPoemDoneToday(allPoems, WordCheckInMath.DEFAULT_DAILY_POEM_COUNT, todayDay)
 
         val candidateDays = LinkedHashSet<String>()
         candidateDays.addAll(wordDoneDays.keys)
         candidateDays.addAll(hanziDoneDays.keys)
+        candidateDays.addAll(poemDoneDays.keys)
         candidateDays.addAll(wordStamps)
         candidateDays.addAll(hanziStamps)
+        candidateDays.addAll(poemStamps)
         candidateDays.addAll(videoStamps)
         if (StateMerge.isDayKey(todayDay)) candidateDays.add(todayDay)
 
@@ -139,12 +147,26 @@ object DailyLogStore {
                     cur = cur.copy(hanzi = hList)
                 }
 
+                // 补齐古诗打卡明细
+                val existingPoemIds = cur.poems.mapTo(HashSet()) { it.id }
+                val pIds = poemDoneDays[d].orEmpty()
+                if (pIds.isNotEmpty()) {
+                    var pList = cur.poems
+                    for (cid in pIds) {
+                        if (cid in existingPoemIds) continue
+                        val title = poemById[cid]?.title ?: cid.removePrefix("poem_")
+                        pList = DailyLogMath.upsertCard(pList, DailyLogMath.CardEntry(cid, title, inferOutcome(cid)))
+                    }
+                    cur = cur.copy(poems = pList)
+                }
+
                 val wDone = cur.wordDone || (d in wordStamps) || (d == todayDay && todayWordDone)
                 val hDone = cur.hanziDone || (d in hanziStamps) || (d == todayDay && todayHanziDone)
+                val pDone = cur.poemDone || (d in poemStamps) || (d == todayDay && todayPoemDone)
                 val vDone = cur.videoDone || (d in videoStamps)
                 val localWatch = Extras.watchMsOn(d)
                 val watchMs = if (localWatch - orig.watchMs >= WATCH_DIFF_THRESHOLD_MS) localWatch else orig.watchMs
-                cur = cur.copy(wordDone = wDone, hanziDone = hDone, videoDone = vDone, watchMs = watchMs)
+                cur = cur.copy(wordDone = wDone, hanziDone = hDone, videoDone = vDone, poemDone = pDone, watchMs = watchMs)
 
                 if (cur != orig && (cur.hasStudyActivity || cur.watchMs > 0L)) {
                     cache[d] = cur
@@ -240,6 +262,30 @@ object DailyLogStore {
         mutateDay(dayKey, urgent = true) { cur ->
             cur.copy(
                 hanziDone = true,
+                watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
+            )
+        }
+    }
+
+    fun recordPoemAnswer(
+        dayKey: String,
+        cardId: String,
+        title: String,
+        action: WordCheckInMath.Action
+    ) {
+        val outcome = DailyLogMath.outcomeFromAction(action)
+        mutateDay(dayKey, urgent = false) { cur ->
+            cur.copy(
+                poems = DailyLogMath.upsertCard(cur.poems, DailyLogMath.CardEntry(cardId, title, outcome)),
+                watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
+            )
+        }
+    }
+
+    fun recordPoemDone(dayKey: String) {
+        mutateDay(dayKey, urgent = true) { cur ->
+            cur.copy(
+                poemDone = true,
                 watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
             )
         }
@@ -454,6 +500,7 @@ object DailyLogStore {
             obj.put("wordDone", rec.wordDone)
             obj.put("hanziDone", rec.hanziDone)
             obj.put("videoDone", rec.videoDone)
+            obj.put("poemDone", rec.poemDone)
             obj.put("watchMs", rec.watchMs)
             daysObj.put(d, obj)
         }
@@ -496,6 +543,7 @@ object DailyLogStore {
                 wordDone = obj.optBoolean("wordDone", false),
                 hanziDone = obj.optBoolean("hanziDone", false),
                 videoDone = obj.optBoolean("videoDone", false),
+                poemDone = obj.optBoolean("poemDone", false),
                 watchMs = obj.optLong("watchMs", 0L).coerceAtLeast(0L)
             )
         }

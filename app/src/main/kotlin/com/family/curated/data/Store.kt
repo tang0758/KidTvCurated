@@ -356,22 +356,35 @@ object Store {
 
     /**
      * 按「实际开机使用日」推进自动轮换天序号：关机没看的天数不跳过。
+     * 当 8765 修改起始集数或点击「从头轮换」（resetToken 变化）时自动归零。
      */
-    fun advanceAutoRotationDay(sectionKey: String, folder: String, today: String = ClockGuard.day()): Int {
+    fun advanceAutoRotationDay(
+        sectionKey: String,
+        folder: String,
+        today: String = ClockGuard.day(),
+        resetToken: String = "",
+        startEpisode: Int = 1
+    ): Int {
         val kIdx = "auto_rot_idx_$sectionKey"
         val kDay = "auto_rot_day_$sectionKey"
         val kDir = "auto_rot_dir_$sectionKey"
+        val kReset = "auto_rot_reset_$sectionKey"
+        val kStart = "auto_rot_start_$sectionKey"
         val prevDay = sp.getString(kDay, "") ?: ""
         val prevDir = sp.getString(kDir, "") ?: ""
+        val prevReset = sp.getString(kReset, "") ?: ""
+        val prevStart = sp.getInt(kStart, 1).coerceAtLeast(1)
         val prev = if (prevDay.isNotBlank()) {
-            RotationMath.State(sp.getInt(kIdx, 0), prevDay, prevDir)
+            RotationMath.State(sp.getInt(kIdx, 0), prevDay, prevDir, prevReset, prevStart)
         } else null
-        val next = RotationMath.advance(prev, folder, today)
+        val next = RotationMath.advance(prev, folder, today, resetToken, startEpisode)
         if (next != prev) {
             sp.edit()
                 .putInt(kIdx, next.dayIndex)
                 .putString(kDay, next.lastDay)
                 .putString(kDir, next.folder)
+                .putString(kReset, next.resetToken)
+                .putInt(kStart, next.startEpisode)
                 .apply()
         }
         return next.dayIndex

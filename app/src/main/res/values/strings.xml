@@ -402,12 +402,12 @@
     <string name="daily_log_footer">上下键切换日期 · 手机打开 8765 网页端「学情反馈」可按月翻看全年每日记录</string>
 
     <!-- ==================== 首页状态栏 ==================== -->
-    <string name="home_stat_video_label">必看视频</string>
-    <string name="home_stat_word_label">英文打卡</string>
-    <string name="home_stat_hanzi_label">中文打卡</string>
+    <string name="home_stat_video_label">视频</string>
+    <string name="home_stat_word_label">英文</string>
+    <string name="home_stat_hanzi_label">中文</string>
     <string name="home_stat_word_icon">ABC</string>
     <string name="home_stat_hanzi_icon">字</string>
-    <string name="home_stat_time_label">今日</string>
+    <string name="home_stat_time_label">今日时长</string>
     <string name="home_stat_ratio">%1$d/%2$d</string>
     <string name="home_stat_ratio_done">✓ %1$d/%2$d</string>
     <string name="home_stat_time_limit">%1$d/%2$d 分钟</string>
@@ -448,6 +448,43 @@
     <string name="week_half_empty">看到一半：没有中途退出的片子</string>
     <string name="week_half_item">· %1$s 只看到 %2$d%%</string>
     <string name="week_half_prefix">看到一半：\n%1$s</string>
+
+    <!-- ==================== 每日古诗打卡 ==================== -->
+    <string name="poem_entry_title">每日古诗打卡</string>
+    <string name="poem_entry_progress">已完成 %1$d / %2$d 首</string>
+    <string name="poem_entry_done">今日已完成 · 连续 %1$d 天</string>
+    <string name="poem_mode_today">今日古诗</string>
+    <string name="poem_mode_extra">加练模式</string>
+    <string name="poem_stage_new">新诗</string>
+    <string name="poem_stage_learning">💔 还要练</string>
+    <string name="poem_stage_review">💗 会背 %1$d/4</string>
+    <string name="poem_no_image">这首古诗暂无配图</string>
+    <string name="poem_no_story">这首古诗暂未配置故事讲解音频</string>
+    <string name="poem_btn_read">🔊 朗读</string>
+    <string name="poem_btn_story">📖 听故事</string>
+    <string name="poem_btn_know">💗 会背了</string>
+    <string name="poem_btn_unknown">💔 还要练</string>
+    <string name="poem_hint_keys">可反复点「朗读 / 听故事」跟读 · 选「会背了」满 4 次自动不再显示</string>
+    <string name="poem_graduate_confirm_title">确认熟记《%1$s》？</string>
+    <string name="poem_graduate_confirm_msg">选「不再显示」后，这首古诗以后不会再出现在每日打卡里。</string>
+    <string name="poem_summary_title">🎉 今日古诗打卡完成！</string>
+    <string name="poem_summary_know">太棒了！《%1$s》已经会背啦</string>
+    <string name="poem_summary_graduated">太厉害了！《%1$s》已完全熟记</string>
+    <string name="poem_summary_unknown">《%1$s》已记下，明天再来巩固一遍</string>
+    <string name="poem_summary_streak">🔥 已连续背诗打卡 %1$d 天</string>
+    <string name="poem_summary_more">再背一首</string>
+    <string name="poem_empty_toast">暂无古诗可打卡，已自动解锁</string>
+    <string name="poem_need_checkin">还要完成今日古诗打卡</string>
+    <string name="checkin_need_list">还要完成：%1$s</string>
+    <string name="checkin_name_word">英文</string>
+    <string name="checkin_name_hanzi">汉字</string>
+    <string name="checkin_name_poem">古诗</string>
+    <string name="home_stat_poem_label">古诗</string>
+    <string name="home_stat_poem_icon">诗</string>
+    <string name="daily_log_sec_poem">📜 古诗打卡（%1$d 首）</string>
+    <string name="daily_log_sec_poem_done">📜 古诗打卡（%1$d 首 · 已完成）</string>
+    <string name="daily_log_sec_art">🎨 名画学习角（%1$d 幅）</string>
+    <string name="daily_log_meta_counts_v2">英 %1$d · 汉 %2$d · 诗 %3$d · 视 %4$d · 片 %5$d分</string>
 
     <!-- ==================== 播放器底部选项栏 ==================== -->
     <string name="player_speed_label">倍速 %1$s</string>

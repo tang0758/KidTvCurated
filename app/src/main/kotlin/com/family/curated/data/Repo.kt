@@ -217,9 +217,11 @@ object Repo {
                 incomplete = true
                 sec.copy(items = emptyList())
             } else {
-                val day = Store.advanceAutoRotationDay(sec.key, folder, today)
+                val day = Store.advanceAutoRotationDay(
+                    sec.key, folder, today, sec.autoResetToken, sec.autoStartEpisode
+                )
                 val n = minOf(count, listed.size)
-                val from = ((day.toLong() * count) % listed.size).toInt()
+                val from = RotationMath.startOffset(day, count, listed.size, sec.autoStartEpisode)
                 val picked = (0 until n).map { listed[(from + it) % listed.size] }
                 sec.copy(items = picked)
             }

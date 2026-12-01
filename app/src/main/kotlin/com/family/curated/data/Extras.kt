@@ -720,4 +720,87 @@ object Extras {
             .remove("hanzi_done_$dayKey")
             .apply()
     }
+
+    // ---------- 每日古诗打卡（独立进度键，复用 lstage_/ldue_/ltag_ 艾宾浩斯记忆状态） ----------
+
+    fun poemStamps(): MutableSet<String> =
+        HashSet(p().getStringSet("poem_stamps", emptySet()) ?: emptySet())
+
+    fun markPoemCheckIn(now: Long = ClockGuard.now()) {
+        val d = day(now)
+        val set = poemStamps()
+        if (set.add(d)) {
+            p().edit().putStringSet("poem_stamps", set).apply()
+        }
+    }
+
+    fun poemStreak(now: Long = ClockGuard.now()): Int =
+        WordCheckInMath.streak(poemStamps(), day(now))
+
+    fun poemQueue(dayKey: String = day()): List<String> {
+        val raw = p().getString("poem_queue_$dayKey", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun poemAnswered(dayKey: String = day()): MutableSet<String> =
+        HashSet(p().getStringSet("poem_done_$dayKey", emptySet()) ?: emptySet())
+
+    fun allPoemDoneDays(): Map<String, Set<String>> {
+        val out = LinkedHashMap<String, Set<String>>()
+        p().all.forEach { (k, v) ->
+            if (k.startsWith("poem_done_") && v is Set<*>) {
+                val d = k.removePrefix("poem_done_")
+                if (StateMerge.isDayKey(d)) {
+                    out[d] = v.filterIsInstance<String>().toSet()
+                }
+            }
+        }
+        return out
+    }
+
+    fun markPoemAnswered(cardId: String, dayKey: String = day()) {
+        val set = poemAnswered(dayKey)
+        if (set.add(cardId)) {
+            p().edit().putStringSet("poem_done_$dayKey", set).apply()
+        }
+    }
+
+    fun ensureTodayPoemQueue(
+        allPoems: List<LearningCard>,
+        dailyCount: Int = WordCheckInMath.DEFAULT_DAILY_POEM_COUNT,
+        dayKey: String = day()
+    ): List<String> {
+        val validIds = allPoems.mapTo(HashSet()) { LearningMath.cardId(it) }
+        val existing = poemQueue(dayKey).filter { it in validIds }
+        if (existing.isNotEmpty()) return existing
+        val seed = ("poem_$dayKey").hashCode().toLong()
+        val picked = WordCheckInMath.pickDailyWords(
+            allPoems, allWordMemories(), dayKey, dailyCount, seed, targetType = CardType.POEM
+        )
+        val ids = picked.map { LearningMath.cardId(it) }
+        if (ids.isNotEmpty()) {
+            p().edit().putString("poem_queue_$dayKey", ids.joinToString(",")).apply()
+        }
+        return ids
+    }
+
+    fun isPoemDoneToday(
+        allPoems: List<LearningCard>,
+        dailyCount: Int = WordCheckInMath.DEFAULT_DAILY_POEM_COUNT,
+        dayKey: String = day()
+    ): Boolean {
+        val q = ensureTodayPoemQueue(allPoems, dailyCount, dayKey)
+        return WordCheckInMath.isDone(q, poemAnswered(dayKey))
+    }
+
+    fun clearTodayPoemCheckIn(dayKey: String = day()) {
+        val stamps = poemStamps()
+        stamps.remove(dayKey)
+        p().edit()
+            .putStringSet("poem_stamps", stamps)
+            .remove("poem_queue_$dayKey")
+            .remove("poem_done_$dayKey")
+            .apply()
+    }
 }

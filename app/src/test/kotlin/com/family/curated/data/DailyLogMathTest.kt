@@ -18,7 +18,10 @@ class DailyLogMathTest {
         )
         assertEquals(DailyLogMath.DayStatus.PARTIAL, DailyLogMath.statusOf(partial))
 
-        val complete = partial.copy(hanziDone = true, videoDone = true)
+        val partial3 = partial.copy(hanziDone = true, videoDone = true)
+        assertEquals(DailyLogMath.DayStatus.PARTIAL, DailyLogMath.statusOf(partial3))
+
+        val complete = partial3.copy(poemDone = true)
         assertEquals(DailyLogMath.DayStatus.COMPLETE, DailyLogMath.statusOf(complete))
     }
 
@@ -49,7 +52,8 @@ class DailyLogMathTest {
                 day = "2026-11-26",
                 wordDone = true,
                 hanziDone = true,
-                videoDone = true
+                videoDone = true,
+                poemDone = true
             )
         )
         val days = DailyLogMath.buildRecentDays("2026-11-26", 3, records) { d ->

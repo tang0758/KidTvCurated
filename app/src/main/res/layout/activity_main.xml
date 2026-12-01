@@ -128,15 +128,15 @@
 
                     <FrameLayout
                         android:id="@+id/icVideoBox"
-                        android:layout_width="30dp"
-                        android:layout_height="22dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="28dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="6dp"
                         android:background="@drawable/ic_stat_badge_bg">
 
                         <ImageView
                             android:id="@+id/icVideo"
-                            android:layout_width="14dp"
-                            android:layout_height="14dp"
+                            android:layout_width="13dp"
+                            android:layout_height="13dp"
                             android:layout_gravity="center"
                             android:contentDescription="@null"
                             android:src="@drawable/ic_stat_play" />
@@ -145,24 +145,26 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:singleLine="true"
                         android:text="@string/home_stat_video_label"
                         android:textColor="@color/text_secondary"
-                        android:textSize="16sp" />
+                        android:textSize="14sp" />
 
                     <TextView
                         android:id="@+id/tvStatVideo"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="7dp"
+                        android:layout_marginStart="5dp"
+                        android:singleLine="true"
                         android:textColor="@color/accent"
-                        android:textSize="17sp"
+                        android:textSize="15sp"
                         android:textStyle="bold" />
 
                     <View
                         android:layout_width="1dp"
-                        android:layout_height="15dp"
-                        android:layout_marginStart="20dp"
-                        android:layout_marginEnd="20dp"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginEnd="12dp"
                         android:background="#263042" />
                 </LinearLayout>
 
@@ -176,39 +178,41 @@
 
                     <TextView
                         android:id="@+id/icWord"
-                        android:layout_width="30dp"
-                        android:layout_height="22dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="28dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="6dp"
                         android:background="@drawable/ic_stat_badge_bg"
                         android:gravity="center"
                         android:includeFontPadding="false"
                         android:letterSpacing="-0.02"
                         android:text="@string/home_stat_word_icon"
                         android:textColor="#7CC4FF"
-                        android:textSize="10sp"
+                        android:textSize="9.5sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:singleLine="true"
                         android:text="@string/home_stat_word_label"
                         android:textColor="@color/text_secondary"
-                        android:textSize="16sp" />
+                        android:textSize="14sp" />
 
                     <TextView
                         android:id="@+id/tvStatWord"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="7dp"
+                        android:layout_marginStart="5dp"
+                        android:singleLine="true"
                         android:textColor="#7CC4FF"
-                        android:textSize="17sp"
+                        android:textSize="15sp"
                         android:textStyle="bold" />
 
                     <View
                         android:layout_width="1dp"
-                        android:layout_height="15dp"
-                        android:layout_marginStart="20dp"
-                        android:layout_marginEnd="20dp"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginEnd="12dp"
                         android:background="#263042" />
                 </LinearLayout>
 
@@ -222,38 +226,87 @@
 
                     <TextView
                         android:id="@+id/icHanzi"
-                        android:layout_width="30dp"
-                        android:layout_height="22dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="28dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="6dp"
                         android:background="@drawable/ic_stat_badge_bg"
                         android:gravity="center"
                         android:includeFontPadding="false"
                         android:text="@string/home_stat_hanzi_icon"
                         android:textColor="#C4A7FF"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:singleLine="true"
                         android:text="@string/home_stat_hanzi_label"
                         android:textColor="@color/text_secondary"
-                        android:textSize="16sp" />
+                        android:textSize="14sp" />
 
                     <TextView
                         android:id="@+id/tvStatHanzi"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="7dp"
+                        android:layout_marginStart="5dp"
+                        android:singleLine="true"
                         android:textColor="#C4A7FF"
-                        android:textSize="17sp"
+                        android:textSize="15sp"
                         android:textStyle="bold" />
 
                     <View
                         android:layout_width="1dp"
-                        android:layout_height="15dp"
-                        android:layout_marginStart="20dp"
-                        android:layout_marginEnd="20dp"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="#263042" />
+                </LinearLayout>
+
+                <!-- 古诗打卡 -->
+                <LinearLayout
+                    android:id="@+id/chipPoem"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/icPoem"
+                        android:layout_width="28dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/ic_stat_badge_bg"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:text="@string/home_stat_poem_icon"
+                        android:textColor="#F4A261"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:singleLine="true"
+                        android:text="@string/home_stat_poem_label"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/tvStatPoem"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:singleLine="true"
+                        android:textColor="#F4A261"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginEnd="12dp"
                         android:background="#263042" />
                 </LinearLayout>
 
@@ -267,15 +320,15 @@
 
                     <FrameLayout
                         android:id="@+id/icTimeBox"
-                        android:layout_width="30dp"
-                        android:layout_height="22dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_width="28dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="6dp"
                         android:background="@drawable/ic_stat_badge_bg">
 
                         <ImageView
                             android:id="@+id/icTime"
-                            android:layout_width="14dp"
-                            android:layout_height="14dp"
+                            android:layout_width="13dp"
+                            android:layout_height="13dp"
                             android:layout_gravity="center"
                             android:contentDescription="@null"
                             android:src="@drawable/ic_stat_clock" />
@@ -284,17 +337,19 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:singleLine="true"
                         android:text="@string/home_stat_time_label"
                         android:textColor="@color/text_secondary"
-                        android:textSize="16sp" />
+                        android:textSize="14sp" />
 
                     <TextView
                         android:id="@+id/tvStatTime"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="7dp"
+                        android:layout_marginStart="5dp"
+                        android:singleLine="true"
                         android:textColor="@color/text_primary"
-                        android:textSize="17sp"
+                        android:textSize="15sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>

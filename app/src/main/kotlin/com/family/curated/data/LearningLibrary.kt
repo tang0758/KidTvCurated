@@ -70,4 +70,13 @@ object LearningLibrary {
         val customTexts = learning.custom.filter { it.type == CardType.TEXT }
         return if (customTexts.isNotEmpty()) customTexts else texts
     }
+
+    /**
+     * 读取每日古诗打卡诗库：优先使用 tv.json 的 learning.custom 中的古诗卡（含配图与朗读/故事音频），
+     * 未配置时兜底内置 57 首唐诗。
+     */
+    fun loadPoemCards(learning: Learning): List<LearningCard> {
+        val customPoems = learning.custom.filter { it.type == CardType.POEM }
+        return if (customPoems.isNotEmpty()) customPoems else poems
+    }
 }

@@ -61,7 +61,11 @@ data class Section(
     val icon: String? = null,
     /** 自动轮换：从这个文件夹里每天取 count 个，按天推进 */
     val autoFolder: String? = null,
-    val autoCount: Int = 2
+    val autoCount: Int = 2,
+    /** 自动轮换起始集数（1-based，默认第 1 集） */
+    val autoStartEpisode: Int = 1,
+    /** 8765 触发「从头轮换」时写入的重置令牌，变化时将天序号归零 */
+    val autoResetToken: String = ""
 )
 
 /**
@@ -253,7 +257,9 @@ object PlaylistParser {
                     items = items,
                     icon = s.optString("icon").ifBlank { null },
                     autoFolder = auto?.optString("folder")?.ifBlank { null },
-                    autoCount = auto?.optInt("count", 2) ?: 2
+                    autoCount = auto?.optInt("count", 2) ?: 2,
+                    autoStartEpisode = (auto?.optInt("startEpisode", 1) ?: 1).coerceAtLeast(1),
+                    autoResetToken = auto?.optString("resetToken", "")?.trim().orEmpty()
                 )
             )
         }

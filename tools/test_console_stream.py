@@ -492,6 +492,7 @@ class DailyLogReportTest(unittest.TestCase):
                     "wordDone": True,
                     "hanziDone": True,
                     "videoDone": True,
+                    "poemDone": True,
                     "watchMs": 600000,
                 },
                 "2026-11-25": {
@@ -518,6 +519,89 @@ class DailyLogReportTest(unittest.TestCase):
         self.assertEqual(res["stats30"]["complete"], 1)
         self.assertEqual(res["stats30"]["partial"], 1)
         self.assertEqual(res["stats30"]["none"], 28)
+
+
+class ResilientStoreTest(unittest.TestCase):
+    def test_retries_on_sharing_violation_and_succeeds(self):
+        attempts = {"n": 0}
+        stored = {}
+
+        class FlakySmb:
+            def storeFile(self, share, path, bio, timeout=30):
+                attempts["n"] += 1
+                if attempts["n"] < 3:
+                    raise RuntimeError("Unable to open file Status: 0xC0000043")
+                stored[(share, path)] = bio.read()
+
+        sleeps = []
+        console._store_file_resilient(
+            FlakySmb(),
+            "data",
+            "curated/tv.json",
+            b'{"ok":true}',
+            atomic=False,
+            retries=4,
+            sleep_fn=sleeps.append,
+        )
+        self.assertEqual(attempts["n"], 3)
+        self.assertEqual(len(sleeps), 2)
+        self.assertEqual(stored[("data", "curated/tv.json")], b'{"ok":true}')
+
+    def test_atomic_tmp_rename_path(self):
+        ops = []
+
+        class AtomicSmb:
+            def storeFile(self, share, path, bio, timeout=30):
+                ops.append(("store", share, path, bio.read()))
+
+            def rename(self, share, old_path, new_path):
+                ops.append(("rename", share, old_path, new_path))
+
+        console._store_file_resilient(
+            AtomicSmb(), "data", "curated/tv.json", b"{}", atomic=True
+        )
+        self.assertEqual(ops[0], ("store", "data", "/curated/.tv.json.tmp", b"{}"))
+        self.assertEqual(ops[1], ("rename", "data", "/curated/.tv.json.tmp", "/curated/tv.json"))
+
+    def test_smb2_rename_replace_uses_relative_timeout_for_linux_poll(self):
+        test_case = self
+        seen_timeouts = []
+        sent_mids = []
+
+        class RespPayload:
+            fid = b"\x01" * 16
+
+        class FakeResp:
+            status = 0
+            payload = RespPayload()
+
+        class MockSmb2Conn:
+            is_using_smb2 = True
+            connected_trees = {"data": 42}
+            pending_requests = {}
+
+            def _sendSMBMessage(self, msg):
+                msg.mid = len(sent_mids) + 1
+                sent_mids.append(msg.mid)
+
+            def _pollForNetBIOSPacket(self, timeout):
+                # Linux select.poll().poll(timeout * 1000) 要求参数必须是相对秒数且 <= 1s，绝不能传 Unix 时间戳
+                test_case.assertGreater(timeout, 0)
+                test_case.assertLessEqual(timeout, 1.0)
+                int(timeout * 1000)  # 验证乘以 1000 后不会溢出 32 位 C int
+                seen_timeouts.append(timeout)
+                mids = list(self.pending_requests.keys())
+                test_case.assertTrue(mids)
+                for mid in mids:
+                    req = self.pending_requests.pop(mid)
+                    req.callback(FakeResp(), **req.kwargs)
+
+        ok = console._smb2_rename_replace(
+            MockSmb2Conn(), "data", "/curated/.tv.json.tmp", "/curated/tv.json", timeout=15
+        )
+        self.assertTrue(ok)
+        self.assertEqual(len(sent_mids), 3)  # CREATE -> SET_INFO(rename) -> CLOSE
+        self.assertGreaterEqual(len(seen_timeouts), 1)
 
 
 if __name__ == "__main__":

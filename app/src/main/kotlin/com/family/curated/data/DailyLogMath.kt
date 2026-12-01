@@ -47,21 +47,22 @@ object DailyLogMath {
         val wordDone: Boolean = false,
         val hanziDone: Boolean = false,
         val videoDone: Boolean = false,
+        val poemDone: Boolean = false,
         val watchMs: Long = 0L
     ) {
         val hasStudyActivity: Boolean
             get() = words.isNotEmpty() || hanzi.isNotEmpty() || videos.isNotEmpty() ||
-                poems.isNotEmpty() || arts.isNotEmpty() || wordDone || hanziDone || videoDone
+                poems.isNotEmpty() || arts.isNotEmpty() || wordDone || hanziDone || videoDone || poemDone
     }
 
     /**
      * 每日状态口径：
-     *  - 三项必做（英语打卡 + 汉字打卡 + 必看视频）全部完成 → COMPLETE（✅ 全部完成）
-     *  - 有任意学习记录（打过词/字、看过必看视频、标过诗画或完成其中某项） → PARTIAL（🟡 部分完成）
+     *  - 四项必做（英语打卡 + 汉字打卡 + 古诗打卡 + 必看视频）全部完成 → COMPLETE（✅ 全部完成）
+     *  - 有任意学习记录（打过词/字/诗、看过必看视频、标过诗画或完成其中某项） → PARTIAL（🟡 部分完成）
      *  - 没有任何学习动作 → NONE（⬜ 未学习）
      */
     fun statusOf(rec: DayRecord): DayStatus = when {
-        rec.wordDone && rec.hanziDone && rec.videoDone -> DayStatus.COMPLETE
+        rec.wordDone && rec.hanziDone && rec.videoDone && rec.poemDone -> DayStatus.COMPLETE
         rec.hasStudyActivity -> DayStatus.PARTIAL
         else -> DayStatus.NONE
     }
@@ -144,6 +145,7 @@ object DailyLogMath {
             wordDone = local.wordDone || remote.wordDone,
             hanziDone = local.hanziDone || remote.hanziDone,
             videoDone = local.videoDone || remote.videoDone,
+            poemDone = local.poemDone || remote.poemDone,
             watchMs = maxOf(local.watchMs, remote.watchMs)
         )
     }

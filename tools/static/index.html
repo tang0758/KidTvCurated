@@ -417,7 +417,8 @@ function normalize(d){
   return d;
 }
 function cleanKeys(o){
-  if (!o || typeof o !== "object" || Array.isArray(o)) return;
+  if (!o || typeof o !== "object") return;
+  if (Array.isArray(o)){ o.forEach(cleanKeys); return; }
   Object.keys(o).forEach(k=>{
     if (k.startsWith("_") || k === "$schema") delete o[k];
     else cleanKeys(o[k]);
@@ -436,6 +437,13 @@ function payload(){
   }
   (d.sections || []).forEach(s=>{
     if (s.auto && !s.auto.folder) delete s.auto;
+    if (s.auto){
+      s.auto.count = Math.max(1, Math.floor(Number(s.auto.count) || 2));
+      const se = Math.max(1, Math.floor(Number(s.auto.startEpisode) || 1));
+      if (se > 1) s.auto.startEpisode = se;
+      else delete s.auto.startEpisode;
+      if (!s.auto.resetToken) delete s.auto.resetToken;
+    }
     s.items = (s.items || []).filter(it => it.file || it.folder || it.app);
     s.items.forEach(it => {
       if (!it.title) delete it.title;
@@ -728,10 +736,21 @@ function renderSections(){
         "<label class=\"chk\"><input type=\"checkbox\" data-type=\"bool\" data-bind=\"sections." + i + ".gate\"" + (s.gate ? " checked" : "") + "> 每日必看（gate）</label>" +
       "</div>";
     if (s.auto){
+      const startEp = Math.max(1, Math.floor(Number(s.auto.startEpisode) || 1));
+      const resetHint = s.auto._pendingReset
+        ? '<span class="badge" style="margin-left:4px">已标记重置（保存后生效）</span>'
+        : "";
       h += '<div class="fields" style="margin-top:10px">' +
         "<label>自动轮换目录<input data-bind=\"sections." + i + ".auto.folder\" value=\"" + esc(s.auto.folder || "") + "\" placeholder=\"学习/ABC Book\"></label>" +
-        "<label>每天取几集<input type=\"number\" data-type=\"number\" data-bind=\"sections." + i + ".auto.count\" value=\"" + esc(s.auto.count || 2) + "\"></label>" +
-        '<label class="chk"><button class="tiny danger" data-act="delAuto" data-i="' + i + '">删掉自动轮换</button></label></div>';
+        "<label>每天取几集<input type=\"number\" min=\"1\" data-type=\"number\" data-bind=\"sections." + i + ".auto.count\" value=\"" + esc(s.auto.count || 2) + "\"></label>" +
+        "<label>从第几集开始（1=第1集）<input type=\"number\" min=\"1\" data-type=\"number\" data-bind=\"sections." + i + ".auto.startEpisode\" value=\"" + esc(startEp) + "\" placeholder=\"1\"></label>" +
+        "</div>" +
+        '<div class="rowbtn" style="margin-top:8px;align-items:center">' +
+          '<button class="tiny" data-act="resetAuto" data-i="' + i + '">↺ 从头轮换</button>' +
+          (startEp > 1 ? '<button class="tiny" data-act="restartAutoFrom" data-i="' + i + '">↺ 从第 ' + startEp + ' 集重来</button>' : '') +
+          '<button class="tiny danger" data-act="delAuto" data-i="' + i + '">删掉自动轮换</button>' +
+          resetHint +
+        '</div>';
     }
     h += '<div class="items">';
     (s.items || []).forEach((it,j)=>{
@@ -1169,12 +1188,10 @@ function renderStudyReport(){
     d += '<div style="display:grid;gap:10px">' +
       '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">📺 必看视频（' + rec.videos.length + ' 个' + (rec.videoDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.videos, "video") + '</div>' +
       '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">🔤 英语打卡（' + rec.words.length + ' 词' + (rec.wordDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.words, "card") + '</div>' +
-      '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">✍️ 汉字打卡（' + rec.hanzi.length + ' 字' + (rec.hanziDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.hanzi, "card") + '</div>';
-    if ((rec.poems && rec.poems.length) || (rec.arts && rec.arts.length)){
-      d += '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">📜 唐诗 / 🎨 名画（锁屏学习角）</div>';
-      if (rec.poems && rec.poems.length) d += '<div style="font-size:12px;margin:2px 0">唐诗：' + chips(rec.poems, "card") + '</div>';
-      if (rec.arts && rec.arts.length) d += '<div style="font-size:12px;margin:2px 0">名画：' + chips(rec.arts, "card") + '</div>';
-      d += '</div>';
+      '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">✍️ 汉字打卡（' + rec.hanzi.length + ' 字' + (rec.hanziDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.hanzi, "card") + '</div>' +
+      '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">📜 古诗打卡（' + (rec.poems ? rec.poems.length : 0) + ' 首' + (rec.poemDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.poems, "card") + '</div>';
+    if (rec.arts && rec.arts.length){
+      d += '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">🎨 名画（锁屏学习角）</div>' + chips(rec.arts, "card") + '</div>';
     }
     d += '</div></div>';
     return d;
@@ -1229,7 +1246,7 @@ function renderStudyReport(){
     h += '<div data-act="repDay" data-day="' + r.day + '" style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer;background:' + (sel ? '#eef1ff' : '#f8fafc') + ';border:1px solid ' + (sel ? '#4f6bed' : 'var(--line)') + ';font-size:13px">' +
       '<b style="min-width:88px">' + esc(r.day) + '</b>' +
       '<span style="color:' + sm.color + ';min-width:86px;font-weight:600">' + sm.label + '</span>' +
-      '<span style="color:var(--muted);flex:1">' + (r.status === "none" ? (r.watchMin > 0 ? ('无学习 · 看片 ' + r.watchMin + ' 分钟') : '无学习 · 未看片') : ('英 ' + r.words.length + ' · 汉 ' + r.hanzi.length + ' · 必看 ' + r.videos.length + ' · 看片 ' + r.watchMin + ' 分')) + '</span>' +
+      '<span style="color:var(--muted);flex:1">' + (r.status === "none" ? (r.watchMin > 0 ? ('无学习 · 看片 ' + r.watchMin + ' 分钟') : '无学习 · 未看片') : ('英 ' + r.words.length + ' · 汉 ' + r.hanzi.length + ' · 诗 ' + (r.poems ? r.poems.length : 0) + ' · 必看 ' + r.videos.length + ' · 看片 ' + r.watchMin + ' 分')) + '</span>' +
     '</div>';
   });
   h += '</div></details></div>';
@@ -1485,6 +1502,11 @@ async function saveTo(target, force){
       body:JSON.stringify({data:d, target:target, baseHash:S.baseHash || "", force:!!force})
     });
     if (r.newHash) S.baseHash = r.newHash;
+    if (S.data && Array.isArray(S.data.sections)) {
+      let hadReset = false;
+      S.data.sections.forEach(s => { if (s && s.auto && s.auto._pendingReset){ delete s.auto._pendingReset; hadReset = true; } });
+      if (hadReset) renderSections();
+    }
     if (r.configVersion && S.data) {
       S.data.configVersion = r.configVersion;
       updateSrcHint();
@@ -1616,6 +1638,18 @@ function bindInput(e){
     const st = Q('#secTitle_' + m[1]);
     if (st) st.textContent = v || "未命名分区";
   }
+  const am = e.type === "change" && t.dataset.bind.match(/^sections\.(\d+)\.auto\.startEpisode$/);
+  if (am){
+    const secObj = S.data.sections[Number(am[1])];
+    if (secObj && secObj.auto){
+      const se = Math.max(1, Math.floor(Number(v) || 1));
+      secObj.auto.startEpisode = se;
+      secObj.auto.resetToken = new Date().toISOString();
+      secObj.auto._pendingReset = true;
+      renderSections(); renderJson();
+      toast("已设为从第 " + se + " 集开始轮换，点「保存到 NAS」后生效", false, 4000);
+    }
+  }
 }
 document.addEventListener("input", bindInput);
 document.addEventListener("change", bindInput);
@@ -1729,7 +1763,28 @@ document.addEventListener("click", async e => {
       case "itemUp": if (j > 0){ const arr=S.data.sections[i].items; const t=arr.splice(j,1)[0]; arr.splice(j-1,0,t); renderSections(); renderJson(); } break;
       case "itemDown": if (j < S.data.sections[i].items.length-1){ const arr=S.data.sections[i].items; const t=arr.splice(j,1)[0]; arr.splice(j+1,0,t); renderSections(); renderJson(); } break;
       case "itemDel": S.data.sections[i].items.splice(j,1); renderSections(); renderJson(); break;
-      case "addAuto": S.data.sections[i].auto = {folder:"", count:2}; renderSections(); renderJson(); break;
+      case "addAuto": S.data.sections[i].auto = {folder:"", count:2, startEpisode:1}; renderSections(); renderJson(); break;
+      case "resetAuto": {
+        const secObj = S.data.sections[i];
+        if (!secObj || !secObj.auto) break;
+        secObj.auto.startEpisode = 1;
+        secObj.auto.resetToken = new Date().toISOString();
+        secObj.auto._pendingReset = true;
+        renderSections(); renderJson();
+        toast("已重置「" + secObj.title + "」为从第 1 集重新轮换，点「保存到 NAS」后生效", false, 4500);
+        break;
+      }
+      case "restartAutoFrom": {
+        const secObj = S.data.sections[i];
+        if (!secObj || !secObj.auto) break;
+        const se = Math.max(1, Math.floor(Number(secObj.auto.startEpisode) || 1));
+        secObj.auto.startEpisode = se;
+        secObj.auto.resetToken = new Date().toISOString();
+        secObj.auto._pendingReset = true;
+        renderSections(); renderJson();
+        toast("已重置「" + secObj.title + "」为从第 " + se + " 集重新轮换，点「保存到 NAS」后生效", false, 4500);
+        break;
+      }
       case "delAuto": delete S.data.sections[i].auto; renderSections(); renderJson(); break;
       case "enableSchedule":
         S.data.schedule = {enabled:true, weekday:["17:30-20:30"], weekend:null,

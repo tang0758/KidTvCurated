@@ -9,6 +9,7 @@ import kotlin.random.Random
 object WordCheckInMath {
 
     const val DEFAULT_DAILY_COUNT = 10
+    const val DEFAULT_DAILY_POEM_COUNT = 1
     const val GRADUATE_STAGE = 4
 
     /** 改良艾宾浩斯间隔天数表：阶段 1..3 分别隔 2, 4, 7 天返场，第 4 次通过毕业（不再显示）；阶段 0（不认识）隔 1 天返场 */
@@ -194,19 +195,22 @@ object WordCheckInMath {
         return queueIds.all { it in answeredIds }
     }
 
-    /** 并列前置门禁判定：视频每日必看（若有）、每日英语打卡（若启用）与每日汉字打卡（若启用）必须同时完成 */
+    /** 并列前置门禁判定：视频每日必看、每日英语打卡、每日汉字打卡与每日古诗打卡（启用项）必须同时完成 */
     fun canUnlockDailyGate(
         hasVideoGate: Boolean,
         videoGateDone: Boolean,
         wordCheckInEnabled: Boolean,
         wordDoneToday: Boolean,
         hanziCheckInEnabled: Boolean = false,
-        hanziDoneToday: Boolean = true
+        hanziDoneToday: Boolean = true,
+        poemCheckInEnabled: Boolean = false,
+        poemDoneToday: Boolean = true
     ): Boolean {
         val videoOk = !hasVideoGate || videoGateDone
         val wordOk = !wordCheckInEnabled || wordDoneToday
         val hanziOk = !hanziCheckInEnabled || hanziDoneToday
-        return videoOk && wordOk && hanziOk
+        val poemOk = !poemCheckInEnabled || poemDoneToday
+        return videoOk && wordOk && hanziOk && poemOk
     }
 
     /** 计算单词打卡连续天数（与 Extras.streak 口径一致，仅使用纯日期字符串 yyyy-MM-dd） */

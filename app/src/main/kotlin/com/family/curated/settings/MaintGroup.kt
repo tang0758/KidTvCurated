@@ -49,6 +49,7 @@ class MaintGroup(private val h: SettingsHost) : SettingsGroup {
                     Store.clearTodayRecursive()
                     Extras.clearTodayWordCheckIn()
                     Extras.clearTodayHanziCheckIn()
+                    Extras.clearTodayPoemCheckIn()
                     h.toast(h.str(R.string.set_reset_today_done))
                     h.refresh()
                 }

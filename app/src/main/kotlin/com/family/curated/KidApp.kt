@@ -2,8 +2,10 @@ package com.family.curated
 
 import android.app.Activity
 import android.app.Application
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -185,11 +187,36 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
         }
     }
 
+    /**
+     * 海信 VIDAA 后台管家偶尔会把静态 Receiver 写进 disabledComponents，导致彻底断电重启后
+     * 无法收到 BOOT_COMPLETED。每次启动自检并恢复启用，避免静默失效。
+     */
+    private fun ensureReceiversEnabled() {
+        val pm = packageManager
+        for (cls in arrayOf(BootReceiver::class.java, PlaylistChangedReceiver::class.java)) {
+            try {
+                val cn = ComponentName(this, cls)
+                val state = pm.getComponentEnabledSetting(cn)
+                if (state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+                    state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
+                ) {
+                    pm.setComponentEnabledSetting(
+                        cn,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
         Extras.init(this)
         DailyLogStore.init(this)
+        ensureReceiversEnabled()
         // 诊断日志要在最早期就绪：崩溃兜底与后面的初始化都要用它（OPT-17）
         Diag.init(this)
         installCrashHandler()
