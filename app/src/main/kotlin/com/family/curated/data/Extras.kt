@@ -296,11 +296,11 @@ object Extras {
      * `GateKeeper.status()` 仍然是 open，下一秒 KidApp 会把刚弹出的锁屏 finish 掉。
      * 所以「立即锁屏」必须是一个门禁能读到的状态。
      *
-     * 最长 8 小时：家长点的锁要一直锁到他自己解除，但不能因为控制文件丢了、
-     * 家长忘了，让电视永久变砖。和放行倒计时一样存墙上 + 单调两份。
+     * 最长 1 小时：家长点的锁要一直锁到他自己解除，但不能因为控制文件丢了、
+     * 家长忘了，让电视锁太久。和放行倒计时一样存墙上 + 单调两份。
      */
     fun setRemoteLock(on: Boolean) {
-        if (on) grant("remoteLockRt", "remoteLockUntil", 8 * 60)
+        if (on) grant("remoteLockRt", "remoteLockUntil", 60)
         else clearRemoteLock()
     }
 

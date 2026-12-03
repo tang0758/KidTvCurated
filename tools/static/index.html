@@ -868,7 +868,7 @@ function renderRules(){
     chk("features.kioskPullback", "后台拉回：孩子按 Home 切走后自动拉回小剧场", F.kioskPullback !== false) +
     chk("features.extWatchMs", "外部应用计时：从「应用」分区看优酷等也计入每日上限", F.extWatchMs !== false) +
     chk("features.remainingNotice", "剩余时间预告：播放页显示还剩几分钟，到点前提示两次", F.remainingNotice !== false) +
-    chk("features.remoteControl", "远程控制：电视每 15 秒读同目录的 control.json", F.remoteControl === true) +
+    chk("features.remoteControl", "远程控制：允许手机通过 8765 远程锁屏 / 加时 / 暂停（每 15 秒内存轮询，不碰硬盘）", F.remoteControl === true) +
     chk("features.autoNext", "自动连播：剧集页点开后，一集播完 5 秒倒计时接着播下一集", F.autoNext === true) +
     chk("features.report", "本周报告：家长控制页顶部显示「本周报告」入口", F.report !== false) +
     '<p class="empty">「后台拉回」关掉后按 Home / 切到别的应用不再被拉回，「主界面拦截返回键」和时段锁屏照旧；' +
@@ -1072,11 +1072,11 @@ function renderControl(){
   const on = !!(S.data.features && S.data.features.remoteControl);
   Q("#controlBody").innerHTML =
     '<div class="card"><h3>远程控制 <span class="sub">最长 15 秒在电视上生效</span></h3>' +
-    (on ? "" : '<p class="empty" style="color:#ffb4b4">⚠ 电视端还没打开远程控制：到「时段与密码 → 功能开关」勾上「远程控制」并保存到 NAS。</p>') +
+    (on ? "" : '<div class="notice">⚠ 电视端还没打开远程控制：到「时段与密码 → 功能开关」勾上「远程控制」并保存到 NAS。</div>') +
     '<p class="empty">指令写在 <span class="kbd">' + esc(S.controlPath || "data:curated/control.json") + '</span>，' +
     '与 tv.json 分开，改指令碰不坏片单。电视执行后写同目录的 control.ack.json 回执。</p>' +
     '<div class="toolbar btns">' +
-      '<button class="tiny" data-act="ctlSend" data-cmd="lock">立即锁屏</button>' +
+      '<button class="tiny" data-act="ctlSend" data-cmd="lock">立即锁屏（1 小时）</button>' +
       '<button class="tiny" data-act="ctlSend" data-cmd="add">按下面分钟数加时</button>' +
       '<button class="tiny" data-act="ctlSend" data-cmd="pause">暂停播放</button>' +
       '<button class="tiny" data-act="ctlSend" data-cmd="unlock">解除锁定</button>' +
@@ -1087,9 +1087,9 @@ function renderControl(){
     '<p class="empty">当前指令：<br><pre id="ctlCmd" style="white-space:pre-wrap;word-break:break-all">' +
       esc(cmdLine()) + '</pre></p>' +
     '<p class="empty">电视回执：<span id="ctlAck">' + esc(ackLine()) + '</span></p>' +
-    '<p class="empty" style="color:#ffb4b4" id="ctlError">' + esc(S.controlError || "") + '</p>' +
-    '<p class="empty">「立即锁屏」会一直锁到家长解除（最长 8 小时）；' +
-    '把 lockNow 改回 false 并保存、或在这里点「解除锁定」、或在电视上临时放行，都能解除。</p></div>';
+    '<p class="empty" style="color:var(--err)" id="ctlError">' + esc(S.controlError || "") + '</p>' +
+    '<p class="empty">「立即锁屏」默认锁定 1 小时（到点自动解锁）；' +
+    '把 lockNow 改回 false 并保存、或在这里点「解除锁定」、或在电视上临时放行，都能随时提前解除。</p></div>';
 }
 async function sendControl(kind){
   const box = Q("#ctlMinutes");
