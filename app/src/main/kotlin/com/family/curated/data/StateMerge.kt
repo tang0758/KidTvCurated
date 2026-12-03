@@ -151,6 +151,14 @@ object StateMerge {
     fun onlyRecords(s: Snapshot): Snapshot =
         Snapshot(s.stamps, s.longs.filterKeys { isRecordKey(it) }, s.savedAt)
 
+    /** 确定性内容序列化（不含 savedAt），用于对比打卡与进度是否真有变化 */
+    fun canonicalPayload(s: Snapshot): String = buildString {
+        s.stamps.toList().sorted().forEach { append("S:").append(it).append('\n') }
+        s.longs.toSortedMap().forEach { (k, v) ->
+            append("L:").append(k).append('=').append(v).append('\n')
+        }
+    }
+
     /** 给家长看的一句话摘要 */
     fun summary(s: Snapshot): String {
         val days = s.stamps.size

@@ -29,6 +29,12 @@ object PlaylistSync {
 
     private const val TAG = "PlaylistSync"
     const val ACTION_REFRESH = "com.family.curated.PLAYLIST_CHANGED"
+    /** 锁屏页驻留时把轮询放慢到至少 60 秒，解锁或亮屏回首页再立即查 */
+    private const val LOCKED_INTERVAL_MS = 60_000L
+    /** 在线词库 learning.json 体积较大，无 meta 兜底时最多 5 分钟跟拉一次 */
+    private const val LEARNING_SYNC_INTERVAL_MS = 300_000L
+    /** 方案 B+C 兜底全检周期（30 分钟核对一次 SMB；经 8765 改配置依然在 15 秒内立即生效） */
+    private const val FALLBACK_VERIFY_INTERVAL_MS = 1_800_000L
 
     private val main = Handler(Looper.getMainLooper())
     private val workers = Executors.newSingleThreadExecutor { r ->
@@ -44,6 +50,32 @@ object PlaylistSync {
     @Volatile private var appCtx: Context? = null
     @Volatile private var lastConflictNoticeAt = 0L
     @Volatile private var ackWrittenThisSession = false
+    @Volatile private var forceLearningSync = false
+    @Volatile private var lastFallbackVerifyAt = 0L
+    @Volatile private var cachedTvTextRef: String? = null
+    @Volatile private var cachedTvHash: String = ""
+    @Volatile private var cachedLearningRef: String? = null
+    @Volatile private var cachedLearningHash: String = ""
+    @Volatile private var ackedStaleTvHash: String = ""
+    @Volatile private var ackedStaleLearningHash: String = ""
+
+    private fun localTvSha256(): String {
+        val txt = Store.cachedPlaylist ?: return ""
+        if (txt != cachedTvTextRef) {
+            cachedTvHash = TvAck.textSha256(txt)
+            cachedTvTextRef = txt
+        }
+        return cachedTvHash
+    }
+
+    private fun localLearningSha256(): String {
+        val txt = Store.cachedLearningJson ?: return ""
+        if (txt != cachedLearningRef) {
+            cachedLearningHash = TvAck.textSha256(txt)
+            cachedLearningRef = txt
+        }
+        return cachedLearningHash
+    }
 
     /**
      * 电视上还有「没写回 NAS 的设置修改」时，下发 NAS 配置前先问家长（OPT-07）。
@@ -160,13 +192,14 @@ object PlaylistSync {
         listeners.remove(l)
     }
 
-    /** 把「距上次检查」清零，下一次 1 秒 tick 就会立刻查（从播放页/锁屏回来时用） */
+    /** 把「距上次检查」清零，下一次 1 秒 tick 就会立刻查（从播放页/锁屏/亮屏或收到推送时用） */
     fun nudge() {
         lastCheckAt = 0L
+        forceLearningSync = true
     }
 
     /** 由 KidApp 每秒调用；驱动清单轮询 + 远程控制卡，两者共用这一个节拍 */
-    fun tick() {
+    fun tick(locked: Boolean = false) {
         // 控制卡走独立的短连接（readAllIsolated），不会碰供货中的主连接，
         // 所以放在「播放中不轮询」之前：家长点「立即锁屏」不该等孩子退出播放才生效。
         appCtx?.let { RemoteControl.tick(it) }
@@ -175,7 +208,8 @@ object PlaylistSync {
         // 退出播放时 PlayerActivity 会 nudge()，更新不会丢。
         if (SmbPlaybackContext.playing) return
         val now = System.currentTimeMillis()
-        val base = Store.autoRefreshIntervalMs.coerceIn(5_000L, 3_600_000L)
+        val rawBase = Store.autoRefreshIntervalMs.coerceIn(5_000L, 3_600_000L)
+        val base = if (locked) maxOf(rawBase, LOCKED_INTERVAL_MS) else rawBase
         // 连续失败时指数退避，最多 5 分钟，避免 NAS 关机时反复打认证
         val interval = base * (1 shl failStreak.coerceAtMost(3)).toLong()
         if (now - lastCheckAt < interval.coerceAtMost(300_000L)) return
@@ -210,6 +244,44 @@ object PlaylistSync {
     private fun doCheck(reason: String) {
         val cfg = Store.nas() ?: Store.DEFAULT_NAS
         val share = Store.playlistShare ?: Store.DEFAULT_PLAYLIST_SHARE
+        val now = System.currentTimeMillis()
+        val forceFull = reason == "broadcast" || reason == "settings" || reason == "settings-discard"
+        if (forceFull) RemoteMeta.invalidate()
+
+        // 方案 B + C：先拉 ~200B 指纹预检（HTTP 内存 /api/meta 优先，SMB meta.json 兜底），有变更才读大文件
+        var prefetchedMeta: MetaMath.Manifest? = null
+        val fallbackDue = forceFull || Store.cachedPlaylist == null ||
+            MetaMath.shouldFallbackVerify(now, lastFallbackVerifyAt, FALLBACK_VERIFY_INTERVAL_MS)
+        if (!fallbackDue) {
+            prefetchedMeta = RemoteMeta.fetch(cfg, share)
+            val meta = prefetchedMeta
+            if (meta != null && meta.schema == 1) {
+                val tvHash = localTvSha256()
+                val learningHash = localLearningSha256()
+                val needTv = MetaMath.needsFileSync(tvHash, meta.tv) &&
+                    meta.tv?.sha256 != ackedStaleTvHash
+                val needLearning = MetaMath.needsFileSync(learningHash, meta.learning) &&
+                    meta.learning?.sha256 != ackedStaleLearningHash
+                if (!needTv && !needLearning) {
+                    failStreak = 0
+                    forceLearningSync = false
+                    finishUnchanged(cfg, share, Store.cachedPlaylist.orEmpty(), learningChanged = false)
+                    return
+                }
+                if (!needTv && needLearning) {
+                    failStreak = 0
+                    forceLearningSync = false
+                    val learningChanged = Repo.syncLearningQuietly(cfg, share)
+                    ackedStaleLearningHash = if (!learningChanged) {
+                        meta.learning?.sha256.orEmpty()
+                    } else {
+                        ""
+                    }
+                    finishUnchanged(cfg, share, Store.cachedPlaylist.orEmpty(), learningChanged = learningChanged)
+                    return
+                }
+            }
+        }
 
         val text = try {
             // 独立连接读：正在保存中的 tv.json 可能让 Samba 卡住读端，
@@ -222,30 +294,39 @@ object PlaylistSync {
             return
         }
         failStreak = 0
-        val learningChanged = Repo.syncLearningQuietly(cfg, share)
+        lastFallbackVerifyAt = System.currentTimeMillis()
 
-        // 与本地缓存逐字比较：tv.json 一样时，若词库有变、或开机断网导致 auto 分区未展开、
-        // 或跨了自然日，仍需重新展开 auto 分区并刷新首页
+        // 与本地缓存逐字比较：tv.json 一样时，仅在非定期轮询 / 收到 nudge / meta 指纹变动 / 超过 5 分钟时同步词库
         if (text == Store.cachedPlaylist) {
-            val needAutoRefresh = Repo.lastAutoExpandIncomplete ||
-                (Repo.lastAutoExpandDay.isNotBlank() && Repo.lastAutoExpandDay != ClockGuard.day())
-            if (learningChanged || needAutoRefresh) {
-                val parsed = runCatching { PlaylistParser.parse(text) }.getOrNull()
-                if (parsed != null) {
-                    val expanded = Repo.expandAuto(parsed)
-                    if (!Store.hasUnsyncedEdit) {
-                        writeTvAckIfNeeded(cfg, share, expanded, text, Store.cachedLearningJson)
-                    }
-                    notifyListeners(expanded, if (learningChanged) "learning" else "auto_refresh")
-                }
-            } else if (!ackWrittenThisSession && !Store.hasUnsyncedEdit) {
-                val parsed = runCatching { PlaylistParser.parse(text) }.getOrNull()
-                if (parsed != null) {
-                    writeTvAckIfNeeded(cfg, share, parsed, text, Store.cachedLearningJson)
-                }
+            val remoteTvHash = prefetchedMeta?.tv?.sha256.orEmpty()
+            ackedStaleTvHash = if (remoteTvHash.isNotBlank() && remoteTvHash != localTvSha256()) {
+                remoteTvHash
+            } else {
+                ""
             }
+            val metaLearningNeed = prefetchedMeta?.learning?.let {
+                MetaMath.needsFileSync(localLearningSha256(), it) && it.sha256 != ackedStaleLearningHash
+            }
+            val needLearningSync = metaLearningNeed ?: (
+                forceLearningSync || reason != "poll" ||
+                    Repo.lastLearningSyncAt == 0L ||
+                    (System.currentTimeMillis() - Repo.lastLearningSyncAt >= LEARNING_SYNC_INTERVAL_MS)
+                )
+            val learningChanged = if (needLearningSync) {
+                forceLearningSync = false
+                Repo.syncLearningQuietly(cfg, share).also { changed ->
+                    val rl = prefetchedMeta?.learning?.sha256.orEmpty()
+                    ackedStaleLearningHash = if (!changed && rl.isNotBlank()) rl else ""
+                }
+            } else {
+                false
+            }
+            finishUnchanged(cfg, share, text, learningChanged = learningChanged)
             return
         }
+        forceLearningSync = false
+        ackedStaleTvHash = ""
+        ackedStaleLearningHash = ""
 
         val fresh = try {
             PlaylistParser.parse(text)
@@ -269,14 +350,15 @@ object PlaylistSync {
             Log.i(TAG, "清单 apps 段变化，已清除电视本地应用勾选")
         }
 
-        // 复用完整加载链路：写缓存、记 last_sync、展开 auto 分区、同步 NAS 配置
-        val res = Repo.load()
-        if (res.error != null) {
-            // 读到了新文件却解析/展开失败：不写基线，下次继续重试
-            Log.w(TAG, "清单已变化但完整加载失败，保留旧画面: ${res.error}")
-            return
-        }
-
+        // 复用已读到的 tv.json 正文与解析结果（避免再次从 SMB 重读一遍 74KB 清单）；词库仅在有变更或无 meta 兜底时同步
+        val needLearningOnTvChange = prefetchedMeta?.learning?.let {
+            MetaMath.needsFileSync(localLearningSha256(), it) && it.sha256 != ackedStaleLearningHash
+        } ?: true
+        val res = Repo.applyFetchedPlaylist(
+            cfg, share, text, fresh,
+            syncLearning = needLearningOnTvChange,
+            allowAutoCacheHit = !fallbackDue
+        )
         val applied = res.playlist
         applyToLocal(applied, skipSettings = conflict)
         Store.playlistAppsSignature = appsSignature(applied.apps)
@@ -304,6 +386,28 @@ object PlaylistSync {
         }
 
         notifyListeners(applied, reason)
+    }
+
+    private fun finishUnchanged(
+        cfg: NasConfig,
+        share: String,
+        text: String,
+        learningChanged: Boolean
+    ) {
+        if (text.isBlank()) return
+        val needAutoRefresh = Repo.lastAutoExpandIncomplete ||
+            (Repo.lastAutoExpandDay.isNotBlank() && Repo.lastAutoExpandDay != ClockGuard.day())
+        if (learningChanged || needAutoRefresh) {
+            val parsed = runCatching { PlaylistParser.parse(text) }.getOrNull() ?: return
+            val expanded = Repo.expandAuto(parsed)
+            if (!Store.hasUnsyncedEdit) {
+                writeTvAckIfNeeded(cfg, share, expanded, text, Store.cachedLearningJson)
+            }
+            notifyListeners(expanded, if (learningChanged) "learning" else "auto_refresh")
+        } else if (!ackWrittenThisSession && !Store.hasUnsyncedEdit) {
+            val parsed = runCatching { PlaylistParser.parse(text) }.getOrNull() ?: return
+            writeTvAckIfNeeded(cfg, share, parsed, text, Store.cachedLearningJson)
+        }
     }
 
     private fun notifyListeners(pl: Playlist, reason: String) {

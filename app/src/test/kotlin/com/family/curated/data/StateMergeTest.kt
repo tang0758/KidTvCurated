@@ -257,4 +257,22 @@ class StateMergeTest {
         assertEquals(1L, mergedKeepLocal.longs["ltag_p1"])
         assertEquals(100L, mergedKeepLocal.longs["ltag_ts_p1"])
     }
+
+    @Test
+    fun `canonicalPayload 不受 savedAt 与遍历顺序影响`() {
+        val a = StateMerge.Snapshot(
+            stamps = linkedSetOf("2026-12-02", "2026-12-01"),
+            longs = linkedMapOf("watch_2026-12-02" to 60_000L, "pos_p:/a.mp4" to 1200L),
+            savedAt = 1000L
+        )
+        val b = StateMerge.Snapshot(
+            stamps = linkedSetOf("2026-12-01", "2026-12-02"),
+            longs = linkedMapOf("pos_p:/a.mp4" to 1200L, "watch_2026-12-02" to 60_000L),
+            savedAt = 999999L
+        )
+        assertEquals(StateMerge.canonicalPayload(a), StateMerge.canonicalPayload(b))
+
+        val c = b.copy(longs = linkedMapOf("pos_p:/a.mp4" to 1200L, "watch_2026-12-02" to 61_000L))
+        assertFalse(StateMerge.canonicalPayload(a) == StateMerge.canonicalPayload(c))
+    }
 }

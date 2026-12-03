@@ -35,6 +35,7 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
     private var lastPullback = 0L
     private var lastGatePullback = 0L
     private var power: PowerManager? = null
+    private var lastInteractive = true
 
     private val tick = object : Runnable {
         override fun run() {
@@ -70,14 +71,24 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
                 // 时段 / 限额是硬规则，不能被一个体验开关关掉。
                 if (!st.open && a == null && !Extras.kioskExitActive()) pullbackForGate()
                 enforceKiosk()
-                // 清单自动同步：内部按 autoRefresh.intervalSeconds 节流，只有内容变了才重绘
-                PlaylistSync.tick()
-                // 打卡与进度备份：内部按 5 分钟节流，退到后台 / 打卡时会插队（OPT-09）
-                StateBackup.tick()
-                // 每日学习记录同步：内部按 60s（普通）/ 10s（关键完成）节流，播放中避让
-                DailyLogStore.tick()
-                // 诊断日志上传：内部按 60 秒节流、失败退避 5 分钟，播放中不传（OPT-17）
-                Diag.tick()
+                val pm = power ?: (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                    .also { power = it }
+                val interactive = pm?.isInteractive != false
+                if (!lastInteractive && interactive) {
+                    // 电视刚亮屏唤醒时立刻查一次清单与词库，不让待机降频影响即时同步
+                    PlaylistSync.nudge()
+                }
+                lastInteractive = interactive
+                // 息屏待机时不轮询读 NAS（让 NAS 硬盘可休眠）；只保留已有脏数据的收尾同步
+                if (interactive) {
+                    PlaylistSync.tick(locked = (a is LockActivity))
+                    StateBackup.tick(allowIdleTimer = true)
+                    DailyLogStore.tick()
+                    Diag.tick()
+                } else {
+                    StateBackup.tick(allowIdleTimer = false)
+                    DailyLogStore.tick()
+                }
             } catch (e: Exception) {
                 // 守卫不能把应用搞崩 —— 但也不能把线索咽掉：
                 // 早先这里是空 catch，电视上出问题时只能靠猜（OPT-17）

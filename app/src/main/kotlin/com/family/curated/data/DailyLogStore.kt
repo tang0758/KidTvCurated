@@ -20,10 +20,10 @@ object DailyLogStore {
     private const val LOCAL_FILE = "daily_log.json"
     private const val WRITE_TIMEOUT_MS = 18_000L
     private const val READ_TIMEOUT_MS = 10_000L
-    /** 普通变更（逐题作答、看片时长等）最少间隔 60 秒合并上传一次 */
-    private const val NORMAL_THROTTLE_MS = 60_000L
-    /** 关键节点（打卡完成、必看全部完成）最少间隔 10 秒合并上传一次 */
-    private const val URGENT_THROTTLE_MS = 10_000L
+    /** 普通变更（逐题作答、看片时长等）最少间隔 3 分钟合并上传一次（本地已实时落盘） */
+    private const val NORMAL_THROTTLE_MS = 180_000L
+    /** 关键节点（打卡完成、必看全部完成）最少间隔 20 秒合并上传一次 */
+    private const val URGENT_THROTTLE_MS = 20_000L
     /** 看片时长变化不足 1 分钟不触发同步（页面仅展示整分钟） */
     private const val WATCH_DIFF_THRESHOLD_MS = 60_000L
 

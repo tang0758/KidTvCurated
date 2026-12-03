@@ -179,6 +179,7 @@ object PlaylistWriter {
         } catch (e: Exception) {
             return Result(false, "写入了，但回读校验失败：${e.message}")
         }
+        RemoteMeta.updateTvMetaBestEffort(cfg, share, path, out.toString(Charsets.UTF_8))
         return Result(true)
     }
 

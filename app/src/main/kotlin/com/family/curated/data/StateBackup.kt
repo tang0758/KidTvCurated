@@ -30,8 +30,8 @@ object StateBackup {
 
     private const val TAG = "StateBackup"
 
-    /** 定时备份周期 */
-    const val INTERVAL_MS = 5 * 60_000L
+    /** 定时备份周期：日常靠打卡 / 退后台 / 关屏前触发，定时兜底拉长到 20 分钟 */
+    const val INTERVAL_MS = 20 * 60_000L
 
     /** 两次备份之间的最短间隔：防止「退到后台 + 打卡」在同一分钟内连写两次 */
     private const val MIN_GAP_MS = 45_000L
@@ -78,11 +78,11 @@ object StateBackup {
 
     // ---------- 触发 ----------
 
-    /** 由 KidApp 的 1 秒 tick 调用；内部自己判断该不该写 */
-    fun tick() {
+    /** 由 KidApp 的 1 秒 tick 调用；内部自己判断该不该写（息屏时不跑纯定时备份） */
+    fun tick(allowIdleTimer: Boolean = true) {
         val now = System.currentTimeMillis()
         val sinceLast = now - Store.stateSavedAt
-        val due = pending || sinceLast > INTERVAL_MS
+        val due = pending || (allowIdleTimer && sinceLast > INTERVAL_MS)
         if (!due || busy) return
         // 播放中只做「被明确请求」的那次（退到后台 / 打卡），定时备份等播完再说：
         // 小文件虽然走独立短连接，也没必要在孩子看得正顺的时候去动 NAS
@@ -133,6 +133,16 @@ object StateBackup {
             return Result(false, "本地还没有记录，先不备份")
         }
 
+        val contentHash = RemoteCommand.sha256Hex(
+            StateMerge.canonicalPayload(snap).toByteArray(Charsets.UTF_8)
+        )
+        val forceWrite = reason == "manual" || reason == "reset"
+        if (!forceWrite && contentHash == Store.stateSavedHash) {
+            failStreak = 0
+            Store.stateSavedAt = System.currentTimeMillis()
+            return Result(true, "", 0)
+        }
+
         val json = encode(snap)
         val bytes = json.toByteArray(Charsets.UTF_8)
         return try {
@@ -141,6 +151,7 @@ object StateBackup {
             Store.stateSavedAt = System.currentTimeMillis()
             Store.stateSavedReason = reason
             Store.stateSavedBytes = bytes.size
+            Store.stateSavedHash = contentHash
             Log.i(TAG, "记录已备份到 NAS（$reason）：${StateMerge.summary(snap)}，${bytes.size} 字节")
             Result(true, "已备份", 0)
         } catch (e: Exception) {

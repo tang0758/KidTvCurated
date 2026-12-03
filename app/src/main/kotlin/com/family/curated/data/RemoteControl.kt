@@ -36,11 +36,14 @@ object RemoteControl {
     const val INTERVAL_MS = 15_000L
     /** 控制文件很小，8 秒读不到就放弃这一轮 */
     private const val READ_TIMEOUT_MS = 8_000L
+    /** 方案 B+C 兜底校对周期（30 分钟读一次 SMB；经 8765 下发指令依然在 15 秒内立即生效） */
+    private const val FALLBACK_VERIFY_INTERVAL_MS = 1_800_000L
 
     private val main = Handler(Looper.getMainLooper())
     private val stamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.CHINA)
 
     @Volatile private var lastCheckAt = 0L
+    @Volatile private var lastFallbackVerifyAt = 0L
     @Volatile private var checking = false
     @Volatile private var missingLogged = false
     @Volatile private var lastBadKey = ""
@@ -89,15 +92,24 @@ object RemoteControl {
     /** 立即查一次（设置页打开远程控制开关时用，不用等 15 秒） */
     fun nudge() {
         lastCheckAt = 0L
+        lastFallbackVerifyAt = 0L
     }
 
     private fun check(ctx: Context) {
         val cfg = Store.nas() ?: return
         val share = Store.playlistShare ?: Store.DEFAULT_PLAYLIST_SHARE
+        val now = System.currentTimeMillis()
+        if (!MetaMath.shouldFallbackVerify(now, lastFallbackVerifyAt, FALLBACK_VERIFY_INTERVAL_MS)) {
+            val meta = RemoteMeta.fetch(cfg, share)
+            if (meta != null && !MetaMath.needsControlSync(Store.lastControlAt, Store.lastControlSha256, meta.control)) {
+                return
+            }
+        }
 
         val bytes = try {
             Smb.readAllIsolated(cfg, share, controlPath(), READ_TIMEOUT_MS)
         } catch (e: Exception) {
+            lastFallbackVerifyAt = System.currentTimeMillis()
             // 绝大多数时候是「家长还没建这个文件」，每 15 秒打一条日志会刷屏
             if (!missingLogged) {
                 missingLogged = true
@@ -105,9 +117,12 @@ object RemoteControl {
             }
             return
         }
+        lastFallbackVerifyAt = System.currentTimeMillis()
         missingLogged = false
 
         val text = bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
+        val rawSha = TvAck.textSha256(text)
+        Store.lastControlSha256 = rawSha
         val o = try {
             JSONObject(text)
         } catch (e: Exception) {

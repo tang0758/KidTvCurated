@@ -43,13 +43,7 @@ object Repo {
             usedShare = foundShare
             val text = bytes.toString(Charsets.UTF_8).trimStart('\uFEFF')
             val pl = PlaylistParser.parse(text)
-            Store.migrateLegacyKeys(pl)
-            Store.cachedPlaylist = text
-            Store.lastSync = System.currentTimeMillis()
-            Store.saveNas(cfg)
-            if (pl.nas != null && pl.nas.host.isNotBlank()) Store.saveNas(pl.nas)
-            syncLearningQuietly(cfg, usedShare)
-            return LoadResult(expandAuto(pl), false, null, text)
+            return applyFetchedPlaylist(cfg, usedShare, text, pl, syncLearning = true)
         } catch (e: Exception) {
             val where = "${cfg.host}:${cfg.port}/$usedShare/${Store.playlistPath}"
             Log.w(TAG, "从 NAS 读取清单失败 ($where): ${e.message}")
@@ -115,8 +109,30 @@ object Repo {
         throw last ?: Exception("找不到 $path")
     }
 
+    /** 复用已拉取的清单正文完成迁移、缓存落盘、按需同步词库与 auto 展开，避免调用方重复重读 tv.json */
+    fun applyFetchedPlaylist(
+        cfg: NasConfig,
+        usedShare: String,
+        text: String,
+        parsed: Playlist = PlaylistParser.parse(text),
+        syncLearning: Boolean = true,
+        allowAutoCacheHit: Boolean = true
+    ): LoadResult {
+        Store.migrateLegacyKeys(parsed)
+        Store.cachedPlaylist = text
+        Store.lastSync = System.currentTimeMillis()
+        Store.saveNas(cfg)
+        if (parsed.nas != null && parsed.nas.host.isNotBlank()) Store.saveNas(parsed.nas)
+        if (syncLearning) syncLearningQuietly(cfg, usedShare)
+        return LoadResult(expandAuto(parsed, allowAutoCacheHit = allowAutoCacheHit), false, null, text)
+    }
+
+    /** 最近一次同步在线词库的时间戳（用于降低轮询频率） */
+    @Volatile var lastLearningSyncAt: Long = 0L
+
     /** 静默同步 NAS 在线词库 curated/learning.json，失败不阻塞片单主流程；返回内容是否有变化 */
     fun syncLearningQuietly(cfg: NasConfig, share: String): Boolean {
+        lastLearningSyncAt = System.currentTimeMillis()
         return try {
             val bytes = Smb.readAllIsolated(cfg, share, "curated/learning.json")
             val text = String(bytes, Charsets.UTF_8).trimStart('\uFEFF')
@@ -189,7 +205,7 @@ object Repo {
      * 从文件夹里按天轮换，每天取 count 个，不会重复（一轮放完再从头开始）。
      * 联网成功时把目录视频列表缓存到本地；冷启动 Wi-Fi 尚未就绪时先用缓存兜底，避免今日必看空白。
      */
-    fun expandAuto(pl: Playlist): Playlist {
+    fun expandAuto(pl: Playlist, allowAutoCacheHit: Boolean = true): Playlist {
         if (pl.sections.none { it.autoFolder != null }) {
             lastAutoExpandIncomplete = false
             return pl
@@ -200,18 +216,36 @@ object Repo {
         }
         val today = ClockGuard.day()
         var incomplete = false
+        val plShare = Store.playlistShare ?: Store.DEFAULT_PLAYLIST_SHARE
+        val autoDirs = if (allowAutoCacheHit) {
+            RemoteMeta.fetch(cfg, plShare)?.autoDirs.orEmpty()
+        } else {
+            emptyMap()
+        }
 
         val expanded = pl.sections.map { sec ->
             val folder = sec.autoFolder ?: return@map sec
             val count = sec.autoCount.coerceAtLeast(1)
             val cacheKey = "auto:$folder"
-            val listed = try {
-                listVideos(cfg, folder).also {
-                    if (it.isNotEmpty()) Store.putCachedEpisodes(cacheKey, it)
+            val cached = Store.getCachedEpisodes(cacheKey)
+            val cachedHash = Store.getCachedEpisodesHash(cacheKey)
+            val remoteEntry = autoDirs[MetaMath.folderKey(folder)]
+            val listed = if (allowAutoCacheHit &&
+                MetaMath.canReuseCachedAutoDir(cached?.size ?: 0, cachedHash, remoteEntry)
+            ) {
+                cached.orEmpty()
+            } else {
+                try {
+                    listVideos(cfg, folder).also {
+                        if (it.isNotEmpty()) {
+                            Store.putCachedEpisodes(cacheKey, it)
+                            Store.putCachedEpisodesHash(cacheKey, remoteEntry?.sha256.orEmpty())
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "自动轮换目录读取失败 ($folder)，尝试本地缓存: ${e.message}")
+                    cached.orEmpty()
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "自动轮换目录读取失败 ($folder)，尝试本地缓存: ${e.message}")
-                Store.getCachedEpisodes(cacheKey).orEmpty()
             }
             if (listed.isEmpty()) {
                 incomplete = true

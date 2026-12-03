@@ -126,6 +126,11 @@ object Store {
         get() = sp.getString("last_control_at", "") ?: ""
         set(v) = sp.edit().putString("last_control_at", v).apply()
 
+    /** 最近一次读取的 control.json SHA-256（与 meta.control.sha256 比对免盲读 SMB） */
+    var lastControlSha256: String
+        get() = sp.getString("last_control_sha256", "") ?: ""
+        set(v) = sp.edit().putString("last_control_sha256", v).apply()
+
     /** 最近一次成功写回 NAS tv.ack.json 的清单与词库组合指纹 */
     var lastTvAckKey: String
         get() = sp.getString("last_tv_ack_key", "") ?: ""
@@ -201,6 +206,11 @@ object Store {
     var stateSavedBytes: Int
         get() = sp.getInt("state_saved_bytes", 0)
         set(v) = sp.edit().putInt("state_saved_bytes", v).apply()
+
+    /** 上次备份到 NAS 时的记录内容指纹（不含 savedAt），用于内容未变时跳过重复上传 */
+    var stateSavedHash: String
+        get() = sp.getString("state_saved_hash", "") ?: ""
+        set(v) = sp.edit().putString("state_saved_hash", v).apply()
 
     /** 上次把诊断日志传到 NAS 的时间（OPT-17），设置页用它说明「日志有没有在走」 */
     var diagUploadedAt: Long
@@ -422,5 +432,12 @@ object Store {
             }
             sp.edit().putString("ep_cache_$folder", arr.toString()).apply()
         } catch (_: Exception) { }
+    }
+
+    fun getCachedEpisodesHash(folder: String): String =
+        sp.getString("ep_cache_hash_$folder", "") ?: ""
+
+    fun putCachedEpisodesHash(folder: String, hash: String) {
+        sp.edit().putString("ep_cache_hash_$folder", hash).apply()
     }
 }
