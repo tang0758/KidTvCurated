@@ -90,6 +90,8 @@ STATE = {"cfg": {}, "token": "", "lan": False, "port": 8765}
 LOCK = threading.Lock()
 CACHE: dict[tuple, tuple[float, object]] = {}
 CACHE_TTL = 300.0
+META_LOCK = threading.Lock()
+META_CACHE: dict | None = None
 # 桌面版控制面板要显示最近日志；windowed 打包时 stdout 可能为 None，所有输出走 say()
 LOG_LINES: collections.deque[str] = collections.deque(maxlen=200)
 # 桌面启动器注入：切换监听地址、退出程序、打开编辑器窗口
@@ -293,12 +295,259 @@ def count_videos(cfg: dict, share: str, path: str, depth: int = 0) -> int:
     return n
 
 
+def meta_path(cfg: dict) -> str:
+    p = norm(cfg.get("playlistPath") or "curated/tv.json")
+    parent = p.rsplit("/", 1)[0] or "/"
+    return parent + "/meta.json"
+
+
+def invalidate_meta_cache() -> None:
+    global META_CACHE
+    with META_LOCK:
+        META_CACHE = None
+
+
+def _meta_tv_entry(text: str) -> dict:
+    ver = ""
+    try:
+        ver = str(json.loads(text.lstrip("\ufeff")).get("configVersion") or "").strip()
+    except Exception:
+        pass
+    return {
+        "ver": ver,
+        "sha256": text_sha256(text),
+        "bytes": len(text.lstrip("\ufeff").encode("utf-8")),
+    }
+
+
+def _meta_learning_entry(text: str) -> dict:
+    return {
+        "sha256": text_sha256(text),
+        "bytes": len(text.lstrip("\ufeff").encode("utf-8")),
+    }
+
+
+def _meta_control_entry(text: str, updated_at: str = "") -> dict:
+    if not updated_at:
+        try:
+            updated_at = str(json.loads(text.lstrip("\ufeff")).get("updatedAt") or "").strip()
+        except Exception:
+            pass
+    return {
+        "updatedAt": updated_at,
+        "sha256": text_sha256(text),
+    }
+
+
+def _auto_dir_key(folder: str) -> str:
+    clean = (folder or "").strip().strip("/")
+    return hashlib.sha256(clean.encode("utf-8")).hexdigest()[:16]
+
+
+def _scan_auto_dirs(c, cfg: dict, tv_text: str | None) -> dict | None:
+    """为 tv.json 里所有自动轮换目录计算视频列表指纹（不暴露路径/片名），便于电视免扫目录。"""
+    v_share = str(cfg.get("share") or "").strip()
+    if not tv_text or not v_share or not callable(getattr(c, "listPath", None)):
+        return None
+    try:
+        root_obj = json.loads(tv_text.lstrip("\ufeff"))
+    except Exception:
+        return None
+    folders: list[str] = []
+    seen: set[str] = set()
+    for sec in root_obj.get("sections") or []:
+        if not isinstance(sec, dict):
+            continue
+        auto = sec.get("auto")
+        if not isinstance(auto, dict):
+            continue
+        folder = str(auto.get("folder") or "").strip().strip("/")
+        if folder and folder not in seen:
+            seen.add(folder)
+            folders.append(folder)
+    if not folders:
+        return {}
+
+    def _collect_rel(base_folder: str) -> list[str]:
+        rels: list[str] = []
+
+        def walk(cur_dir: str, depth: int):
+            if depth > 3 or len(rels) >= 800:
+                return
+            try:
+                entries = c.listPath(v_share, norm(cur_dir), timeout=20)
+            except Exception:
+                return
+            dirs: list[str] = []
+            for e in entries:
+                fn = e.filename
+                if fn in (".", "..") or fn.startswith(".") or fn == "@tmp":
+                    continue
+                if e.isDirectory:
+                    dirs.append(fn)
+                elif is_video(fn) and not fn.lower().endswith(".bak"):
+                    rels.append(f"{cur_dir}/{fn}")
+                    if len(rels) >= 800:
+                        return
+            for dname in sorted(dirs):
+                walk(f"{cur_dir}/{dname}", depth + 1)
+
+        walk(base_folder, 0)
+        rels.sort()
+        return rels
+
+    out: dict = {}
+    for folder in folders:
+        try:
+            rels = _collect_rel(folder)
+            if not rels:
+                continue
+            dir_sha = hashlib.sha256("\n".join(rels).encode("utf-8")).hexdigest()
+            out[_auto_dir_key(folder)] = {"count": len(rels), "sha256": dir_sha}
+        except Exception:
+            pass
+    return out
+
+
+def _read_smb_json_text(c, share: str, path: str, timeout: int = 12) -> str | None:
+    try:
+        buf = io.BytesIO()
+        c.retrieveFile(share, norm(path), buf, timeout=timeout)
+        return buf.getvalue().decode("utf-8-sig")
+    except Exception:
+        return None
+
+
+def update_meta(
+    cfg: dict,
+    *,
+    tv_text: str | None = None,
+    learning_text: str | None = None,
+    control_text: str | None = None,
+    control_updated_at: str = "",
+    auto_dirs: dict | None = None,
+    conn=None,
+    persist_smb: bool = True,
+):
+    """更新内存 META_CACHE，并在需要时同步原子写入 data:curated/meta.json；返回可能重连后的 conn。"""
+    global META_CACHE
+    share = cfg.get("playlistShare") or "data"
+    mpath = meta_path(cfg)
+
+    seed: dict | None = None
+    with META_LOCK:
+        has_cache = META_CACHE is not None
+    if not has_cache and persist_smb and conn is not None:
+        raw_meta = _read_smb_json_text(conn, share, mpath, timeout=10)
+        if raw_meta:
+            try:
+                parsed = json.loads(raw_meta)
+                if isinstance(parsed, dict) and parsed.get("schema") == 1:
+                    seed = parsed
+            except Exception:
+                pass
+
+    with META_LOCK:
+        cur = dict(META_CACHE) if META_CACHE is not None else (dict(seed) if seed else {"schema": 1})
+        cur["schema"] = 1
+        cur["updatedAt"] = int(time.time() * 1000)
+        if tv_text is not None:
+            cur["tv"] = _meta_tv_entry(tv_text)
+        if learning_text is not None:
+            cur["learning"] = _meta_learning_entry(learning_text)
+        if control_text is not None:
+            cur["control"] = _meta_control_entry(control_text, control_updated_at)
+        if auto_dirs is not None:
+            cur["autoDirs"] = auto_dirs
+        META_CACHE = cur
+        meta_bytes = (json.dumps(cur, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+    if persist_smb and conn is not None:
+        try:
+            conn = _store_file_resilient(
+                conn, share, mpath, meta_bytes, timeout=15, atomic=True, reconnect_fn=lambda: smb(cfg)
+            )
+        except Exception:
+            pass
+    return conn
+
+
+def get_meta_manifest(cfg: dict) -> dict:
+    """方案 B+C 核心：热路径直接从进程内存返回（0 磁盘 / 0 SMB I/O），仅容器冷启动首调初始化。"""
+    global META_CACHE
+    with META_LOCK:
+        if META_CACHE is not None:
+            return {"ok": True, **json.loads(json.dumps(META_CACHE))}
+
+    if not cfg.get("host") or not cfg.get("user") or not cfg.get("password"):
+        return {"ok": False, "error": "NAS 未配置"}
+
+    share = cfg.get("playlistShare") or "data"
+    mpath = meta_path(cfg)
+    p = norm(cfg.get("playlistPath") or "curated/tv.json")
+    parent = p.rsplit("/", 1)[0] or "/"
+
+    c = smb(cfg)
+    try:
+        raw_meta = _read_smb_json_text(c, share, mpath, timeout=10)
+        if raw_meta:
+            try:
+                parsed = json.loads(raw_meta)
+                if isinstance(parsed, dict) and parsed.get("schema") == 1 and "tv" in parsed:
+                    if "autoDirs" not in parsed and cfg.get("share"):
+                        tv_text_bf = _read_smb_json_text(c, share, p, timeout=15)
+                        ad = _scan_auto_dirs(c, cfg, tv_text_bf)
+                        if ad is not None:
+                            parsed["autoDirs"] = ad
+                            meta_bytes = (json.dumps(parsed, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+                            try:
+                                c = _store_file_resilient(
+                                    c, share, mpath, meta_bytes, timeout=15, atomic=True, reconnect_fn=lambda: smb(cfg)
+                                )
+                            except Exception:
+                                pass
+                    with META_LOCK:
+                        META_CACHE = parsed
+                        return {"ok": True, **json.loads(json.dumps(META_CACHE))}
+            except Exception:
+                pass
+
+        # 首次没有 meta.json 时，一条连接扫一遍三个文件与自动轮换目录并落盘 meta.json
+        tv_text = _read_smb_json_text(c, share, p, timeout=15)
+        learning_text = _read_smb_json_text(c, share, LEARNING_PATH, timeout=12)
+        control_text = _read_smb_json_text(c, share, parent + "/control.json", timeout=10)
+        built: dict = {"schema": 1, "updatedAt": int(time.time() * 1000)}
+        if tv_text is not None:
+            built["tv"] = _meta_tv_entry(tv_text)
+            ad = _scan_auto_dirs(c, cfg, tv_text)
+            if ad is not None:
+                built["autoDirs"] = ad
+        if learning_text is not None:
+            built["learning"] = _meta_learning_entry(learning_text)
+        if control_text is not None:
+            built["control"] = _meta_control_entry(control_text)
+        with META_LOCK:
+            META_CACHE = built
+            meta_bytes = (json.dumps(built, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        try:
+            c = _store_file_resilient(
+                c, share, mpath, meta_bytes, timeout=15, atomic=True, reconnect_fn=lambda: smb(cfg)
+            )
+        except Exception:
+            pass
+        return {"ok": True, **json.loads(json.dumps(built))}
+    finally:
+        c.close()
+
+
 def read_remote(cfg: dict) -> str:
     c = smb(cfg)
     try:
         buf = io.BytesIO()
         c.retrieveFile(cfg["playlistShare"], norm(cfg["playlistPath"]), buf, timeout=30)
-        return buf.getvalue().decode("utf-8-sig")
+        text = buf.getvalue().decode("utf-8-sig")
+        update_meta(cfg, tv_text=text, persist_smb=False)
+        return text
     except Exception as e:
         raise SmbError(f"读不到 {cfg['playlistShare']}:{norm(cfg['playlistPath'])} —— {e}")
     finally:
@@ -570,6 +819,8 @@ def write_remote(
         c.retrieveFile(share, path, back, timeout=30)
         if len(back.getvalue()) != len(payload):
             raise SmbError("回读校验不一致，请检查 NAS 空间 / 权限")
+        auto_dirs = _scan_auto_dirs(c, cfg, text)
+        c = update_meta(cfg, tv_text=text, auto_dirs=auto_dirs, conn=c, persist_smb=True)
         return (
             f"已写入 {share}:{path}（{len(payload)} 字节，旧文件已备份为 tv.backup.json）",
             text_sha256(text),
@@ -979,7 +1230,10 @@ def read_control(cfg: dict) -> dict:
             try:
                 buf = io.BytesIO()
                 c.retrieveFile(share, p, buf, timeout=20)
-                out[key] = json.loads(buf.getvalue().decode("utf-8-sig"))
+                raw_txt = buf.getvalue().decode("utf-8-sig")
+                out[key] = json.loads(raw_txt)
+                if key == "control":
+                    update_meta(cfg, control_text=raw_txt, persist_smb=False)
             except Exception:
                 pass   # 文件还没建、或写坏了，都当「没有」，不阻断页面
     finally:
@@ -996,7 +1250,8 @@ def write_control(cfg: dict, incoming: dict) -> dict:
         # 每次发送都换新值：电视端按 updatedAt 幂等去重，不改就永远不会再执行一次
         "updatedAt": _now_iso(),
     }
-    payload = (json.dumps(clean, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    text = json.dumps(clean, ensure_ascii=False, indent=2) + "\n"
+    payload = text.encode("utf-8")
     c = smb(cfg)
     try:
         parent = cpath.rsplit("/", 1)[0] or "/"
@@ -1004,20 +1259,12 @@ def write_control(cfg: dict, incoming: dict) -> dict:
             c.createDirectory(share, parent)
         except Exception:
             pass
-        # 临时文件 + 原子改名：电视可能正好在轮询，别让它读到半截 JSON
-        tmp = parent + "/.control.json.tmp"
-        c.storeFile(share, tmp, io.BytesIO(payload), timeout=30)
-        try:
-            c.rename(share, tmp, cpath)
-        except Exception:
-            try:
-                c.deleteFiles(share, cpath, timeout=15)
-            except Exception:
-                pass
-            try:
-                c.rename(share, tmp, cpath)
-            except Exception:
-                c.storeFile(share, cpath, io.BytesIO(payload), timeout=30)
+        c = _store_file_resilient(
+            c, share, cpath, payload, timeout=30, atomic=True, reconnect_fn=lambda: smb(cfg)
+        )
+        c = update_meta(
+            cfg, control_text=text, control_updated_at=clean["updatedAt"], conn=c, persist_smb=True
+        )
     except Exception as e:
         raise SmbError(f"写 control.json 失败：{e}")
     finally:
@@ -1245,6 +1492,7 @@ def read_learning_data(cfg: dict) -> dict:
             data = json.loads(text)
             if "dailyWordCount" not in data:
                 data["dailyWordCount"] = 10
+            update_meta(cfg, learning_text=text, persist_smb=False)
             return {"ok": True, "data": data, "source": "nas"}
         finally:
             c.close()
@@ -1319,6 +1567,7 @@ def save_learning_data(cfg: dict, payload: dict) -> dict:
         c = _store_file_resilient(
             c, share, LEARNING_PATH, text.encode("utf-8"), timeout=20, atomic=True, reconnect_fn=lambda: smb(cfg)
         )
+        c = update_meta(cfg, learning_text=text, conn=c, persist_smb=True)
     finally:
         c.close()
     return {
@@ -1727,6 +1976,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json_out({"ok": True, "app": "kidtv-console",
                                       "port": int(STATE["port"]),
                                       "lan": bool(STATE["lan"])})
+            # 电视端按需拉取预检清单（仅非敏感版本号/SHA-256，不漏账号/PIN/路径，热路径走内存 0 磁盘 I/O）
+            if path == "/api/meta":
+                return self.json_out(get_meta_manifest(current_cfg()))
             if path == "/desktop":
                 f = STATIC / "desktop.html"
                 return self.html_out(f.read_bytes() if f.exists()
@@ -1936,6 +2188,7 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     STATE["cfg"] = cfg
                 CACHE.clear()
+                invalidate_meta_cache()
                 return self.json_out({"ok": True, "shares": shares,
                                       "message": f"已连接 {cfg['host']}，找到 {len(shares)} 个共享"})
 

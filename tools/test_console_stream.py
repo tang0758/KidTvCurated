@@ -604,5 +604,96 @@ class ResilientStoreTest(unittest.TestCase):
         self.assertGreaterEqual(len(seen_timeouts), 1)
 
 
+class MetaManifestTest(unittest.TestCase):
+    def setUp(self):
+        console.invalidate_meta_cache()
+
+    def tearDown(self):
+        console.invalidate_meta_cache()
+
+    def test_write_remote_and_get_meta_serve_from_memory(self):
+        import json as _json
+        stored = {}
+        smb_calls = {"count": 0}
+
+        class FakeSmbMeta:
+            def __init__(self):
+                smb_calls["count"] += 1
+
+            def createDirectory(self, share, path):
+                pass
+
+            def retrieveFile(self, share, path, fh, timeout=15):
+                norm_p = path.lstrip("/")
+                if (share, norm_p) in stored:
+                    fh.write(stored[(share, norm_p)])
+                elif (share, "/" + norm_p) in stored:
+                    fh.write(stored[(share, "/" + norm_p)])
+                else:
+                    raise OperationFailure("not found", [])
+
+            def storeFile(self, share, path, fh, timeout=15):
+                norm_p = path.lstrip("/")
+                stored[(share, norm_p)] = fh.read()
+
+            def close(self):
+                pass
+
+        orig_smb = console.smb
+        console.smb = lambda cfg: FakeSmbMeta()
+        try:
+            cfg = {"host": "127.0.0.1", "user": "u", "password": "p", "playlistShare": "data", "playlistPath": "curated/tv.json"}
+            tv_txt = '{"configVersion":"2026-12-03 20:40:00","sections":[]}\n'
+            console.write_remote(cfg, tv_txt)
+            self.assertIn(("data", "curated/meta.json"), stored)
+            meta_disk = _json.loads(stored[("data", "curated/meta.json")].decode("utf-8"))
+            self.assertEqual(meta_disk["schema"], 1)
+            self.assertEqual(meta_disk["tv"]["ver"], "2026-12-03 20:40:00")
+            self.assertEqual(meta_disk["tv"]["sha256"], console.text_sha256(tv_txt))
+
+            calls_before = smb_calls["count"]
+            m1 = console.get_meta_manifest(cfg)
+            m2 = console.get_meta_manifest(cfg)
+            # 热路径完全走内存，0 次 SMB 访问
+            self.assertEqual(smb_calls["count"], calls_before)
+            self.assertTrue(m1["ok"])
+            self.assertEqual(m1["tv"]["sha256"], m2["tv"]["sha256"])
+
+            # 冷启动重置内存缓存后：只读一次 meta.json 就恢复内存缓存
+            console.invalidate_meta_cache()
+            m3 = console.get_meta_manifest(cfg)
+            self.assertEqual(smb_calls["count"], calls_before + 1)
+            self.assertEqual(m3["tv"]["sha256"], console.text_sha256(tv_txt))
+            m4 = console.get_meta_manifest(cfg)
+            self.assertEqual(smb_calls["count"], calls_before + 1)
+            self.assertEqual(m4["tv"]["ver"], "2026-12-03 20:40:00")
+
+            # 带自动轮换目录（listPath 可用）时应生成脱敏 autoDirs 指纹
+            class FakeEntry:
+                def __init__(self, name, is_dir=False):
+                    self.filename = name
+                    self.isDirectory = is_dir
+
+            class FakeSmbWithDirs(FakeSmbMeta):
+                def listPath(self, share, path, timeout=20):
+                    if share == "video" and path.strip("/") == "RAZ/AA":
+                        return [FakeEntry("."), FakeEntry(".."), FakeEntry("02.mp4"), FakeEntry("01.mp4"), FakeEntry(".hidden.mp4")]
+                    return []
+
+            console.smb = lambda cfg: FakeSmbWithDirs()
+            cfg2 = {
+                "host": "127.0.0.1", "user": "u", "password": "p",
+                "share": "video", "playlistShare": "data", "playlistPath": "curated/tv.json"
+            }
+            tv_auto = '{"configVersion":"2026-12-03 21:20:00","sections":[{"key":"daily","auto":{"folder":"RAZ/AA","count":2}}]}\n'
+            console.write_remote(cfg2, tv_auto)
+            m5 = console.get_meta_manifest(cfg2)
+            fk = console._auto_dir_key("RAZ/AA")
+            self.assertIn(fk, m5.get("autoDirs", {}))
+            self.assertEqual(m5["autoDirs"][fk]["count"], 2)
+        finally:
+            console.smb = orig_smb
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
