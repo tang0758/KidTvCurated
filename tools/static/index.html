@@ -410,6 +410,13 @@ function normalize(d){
   if (F.autoNext === undefined) F.autoNext = false;
   // Wave 3：周报只读、不改行为，默认开；关掉只是把设置页顶部的入口收起来
   if (F.report === undefined) F.report = true;
+  // RQ-006：护眼模式默认关闭，开启后在浏览/学习页叠加暖色防蓝光滤镜与柔暗亮度
+  if (F.eyeCare === undefined) F.eyeCare = false;
+  if (!d.eyeCare || typeof d.eyeCare !== "object") d.eyeCare = {};
+  const EC = d.eyeCare;
+  if (EC.scheduleMode !== "timed") EC.scheduleMode = "all";
+  if (!EC.window) EC.window = "18:00-07:00";
+  if (!["light", "medium", "night"].includes(EC.level)) EC.level = "medium";
   // 文本域用这个虚拟字段；以 _ 开头，保存时会被 cleanKeys 自动剔除
   A._entriesText = A.entries.map(e => typeof e === "string" ? e :
     ((e && e.package ? e.package : "") + (e && e.label ? " | " + e.label : "")))
@@ -484,6 +491,12 @@ function payload(){
   if (d.features){
     // 只留布尔，写错类型的一律当默认值
     Object.keys(d.features).forEach(k => { d.features[k] = !!d.features[k]; });
+  }
+  if (d.eyeCare){
+    const EC = d.eyeCare;
+    EC.scheduleMode = EC.scheduleMode === "timed" ? "timed" : "all";
+    EC.window = String(EC.window || "").trim() || "18:00-07:00";
+    if (!["light", "medium", "night"].includes(EC.level)) EC.level = "medium";
   }
   if (d.learning){
     const L = d.learning;
@@ -871,6 +884,19 @@ function renderRules(){
     chk("features.remoteControl", "远程控制：允许手机通过 8765 远程锁屏 / 加时 / 暂停（每 15 秒内存轮询，不碰硬盘）", F.remoteControl === true) +
     chk("features.autoNext", "自动连播：剧集页点开后，一集播完 5 秒倒计时接着播下一集", F.autoNext === true) +
     chk("features.report", "本周报告：家长控制页顶部显示「本周报告」入口", F.report !== false) +
+    chk("features.eyeCare", "护眼模式：首页与选集/打卡/报告叠加暖色防蓝光滤镜与柔暗亮度（播放页保持原色）", F.eyeCare === true) +
+    '<div class="grid" style="margin:8px 0 10px 26px">' +
+      '<label>护眼生效方式<select data-bind="eyeCare.scheduleMode">' +
+        '<option value="all"' + (d.eyeCare.scheduleMode !== "timed" ? " selected" : "") + '>全天护眼（开启即随时生效）</option>' +
+        '<option value="timed"' + (d.eyeCare.scheduleMode === "timed" ? " selected" : "") + '>定时护眼（仅指定时段生效）</option>' +
+      '</select></label>' +
+      '<label>定时时段（跨零点如 18:00-07:00）<input data-bind="eyeCare.window" value="' + esc(d.eyeCare.window || "18:00-07:00") + '" placeholder="18:00-07:00"></label>' +
+      '<label>护眼强度<select data-bind="eyeCare.level">' +
+        '<option value="light"' + (d.eyeCare.level === "light" ? " selected" : "") + '>轻柔（微暖去蓝光 · 82% 亮度）</option>' +
+        '<option value="medium"' + (!d.eyeCare.level || d.eyeCare.level === "medium" ? " selected" : "") + '>适中 · 推荐（暖amber · 68% 亮度）</option>' +
+        '<option value="night"' + (d.eyeCare.level === "night" ? " selected" : "") + '>夜间偏深（深暖护眼 · 52% 亮度）</option>' +
+      '</select></label>' +
+    '</div>' +
     '<p class="empty">「后台拉回」关掉后按 Home / 切到别的应用不再被拉回，「主界面拦截返回键」和时段锁屏照旧；' +
     '只有在个别电视上拉回会和投屏、系统弹窗打架时才关。<br>' +
     '「外部应用计时」默认开：曾经孩子从应用入口进优酷 2 小时不进账，50 分钟上限永远触发不了。' +
