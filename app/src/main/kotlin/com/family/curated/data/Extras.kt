@@ -453,6 +453,10 @@ object Extras {
      */
     fun feature(name: String): Boolean = featureCache()[name] ?: Features.defaultOf(name)
 
+    fun eyeCare(): EyeCareMath.Config = EyeCareConfigJson.fromJson(p().getString("eye_care", null))
+
+    fun saveEyeCare(v: EyeCareMath.Config) = p().edit().putString("eye_care", EyeCareConfigJson.toJson(v)).apply()
+
     private fun featureCache(): Map<String, Boolean> =
         featureMap ?: Features.fromJson(p().getString("features", null)).on.also { featureMap = it }
 

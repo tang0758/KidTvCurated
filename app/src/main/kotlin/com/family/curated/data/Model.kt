@@ -110,6 +110,7 @@ data class Features(val on: Map<String, Boolean> = emptyMap()) {
     val remainingNotice: Boolean get() = value("remainingNotice")
     val report: Boolean get() = value("report")
     val kioskPullback: Boolean get() = value("kioskPullback")
+    val eyeCare: Boolean get() = value("eyeCare")
 
     fun value(name: String): Boolean = on[name] ?: defaultOf(name)
 
@@ -131,7 +132,8 @@ data class Features(val on: Map<String, Boolean> = emptyMap()) {
             "remainingNotice" to true, // OPT-05 剩余时间预告，正式功能，装上即生效
             // OPT-08 周报只读、不改任何行为，默认开；出问题在设置页或 JSON 里关掉，入口立刻消失
             "report" to true,
-            "kioskPullback" to true   // 儿童锁「被切走后拉回」，老行为，默认开
+            "kioskPullback" to true,  // 儿童锁「被切走后拉回」，老行为，默认开
+            "eyeCare" to false        // RQ-006 护眼模式：新功能，默认关，由家长在设置或 8765 开启
         )
 
         fun defaultOf(name: String): Boolean = DEFAULTS[name] ?: false
@@ -157,6 +159,33 @@ data class Features(val on: Map<String, Boolean> = emptyMap()) {
     }
 }
 
+/** 护眼配置 JSON 编解码（与 EyeCareMath.Config 解耦，保证 EyeCareMath 纯 JVM 无 org.json 依赖） */
+object EyeCareConfigJson {
+    fun toJson(c: EyeCareMath.Config): String = JSONObject().apply {
+        put("scheduleMode", c.scheduleMode.key)
+        put("window", c.window.ifBlank { EyeCareMath.DEFAULT_WINDOW })
+        put("level", c.level.key)
+    }.toString()
+
+    fun parse(o: JSONObject?): EyeCareMath.Config {
+        if (o == null) return EyeCareMath.Config()
+        val mode = EyeCareMath.ScheduleMode.of(o.optString("scheduleMode", "all"))
+        val rawWin = o.optString("window", EyeCareMath.DEFAULT_WINDOW).trim()
+        val win = EyeCareMath.normalizeWindowText(rawWin) ?: EyeCareMath.DEFAULT_WINDOW
+        val lvl = EyeCareMath.Level.of(o.optString("level", "medium"))
+        return EyeCareMath.Config(scheduleMode = mode, window = win, level = lvl)
+    }
+
+    fun fromJson(raw: String?): EyeCareMath.Config {
+        if (raw.isNullOrBlank()) return EyeCareMath.Config()
+        return try {
+            parse(JSONObject(raw))
+        } catch (_: Exception) {
+            EyeCareMath.Config()
+        }
+    }
+}
+
 data class Playlist(
     val nas: NasConfig?,
     val sections: List<Section>,
@@ -168,6 +197,7 @@ data class Playlist(
     val apps: AppsConfig = AppsConfig(), // 家长允许的应用入口；不写 = 不显示
     val autoRefresh: AutoRefresh = AutoRefresh(), // 清单变更自动同步策略
     val features: Features = Features(),  // 远程功能开关；缺字段 = 默认值
+    val eyeCare: EyeCareMath.Config = EyeCareMath.Config(), // RQ-006 护眼配置（全天/定时、时段、强度）
     val configVersion: String = ""        // 配置版本号（由编辑器/电视端写入时自动打时间戳）
 ) {
     val gateSections: List<Section> get() = sections.filter { it.gate }
@@ -277,6 +307,7 @@ object PlaylistParser {
             apps = AppsConfig.parse(root.optJSONObject("apps")),
             autoRefresh = AutoRefresh.parse(root.optJSONObject("autoRefresh")),
             features = Features.parse(root.optJSONObject("features")),
+            eyeCare = EyeCareConfigJson.parse(root.optJSONObject("eyeCare")),
             configVersion = root.optString("configVersion", "").trim()
         )
     }

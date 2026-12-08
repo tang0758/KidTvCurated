@@ -528,4 +528,28 @@
     <string name="study_review_opt_all">全部按组巩固（共 %1$d 项）</string>
     <string name="study_review_opt_type">仅巩固%1$s（%2$d 项）</string>
     <string name="study_report_footer_with_review">按「OK」可一键巩固薄弱词 · 按「返回」回家长控制 · 8765 网页端可导出明细</string>
+
+    <!-- ==================== RQ-006 护眼模式 ==================== -->
+    <string name="set_eyecare">护眼模式</string>
+    <string name="set_eyecare_on">暖色防蓝光 + 柔暗亮度，播放页保持原色</string>
+    <string name="set_eyecare_off">已关闭：使用电视原色与亮度</string>
+    <string name="set_eyecare_cfg">护眼强度与时段</string>
+    <string name="set_eyecare_cfg_sub">点击切换 轻柔 / 适中 / 夜间偏深 与全天/定时</string>
+    <string name="set_eyecare_level_light">轻柔</string>
+    <string name="set_eyecare_level_medium">适中</string>
+    <string name="set_eyecare_level_night">夜间偏深</string>
+    <string name="set_eyecare_mode_all">全天</string>
+    <string name="set_eyecare_mode_timed">定时 %1$s</string>
+    <string name="set_eyecare_summary">%1$s · %2$s</string>
+    <string name="set_eyecare_opt_level">切换护眼强度（当前：%1$s）</string>
+    <string name="set_eyecare_opt_all">改为全天生效</string>
+    <string name="set_eyecare_opt_timed_default">改为定时生效（默认 18:00-07:00）</string>
+    <string name="set_eyecare_opt_timed_custom">修改定时时段（当前：%1$s）</string>
+    <string name="set_eyecare_level_title">选择护眼强度</string>
+    <string name="set_eyecare_level_light_desc">轻柔（微暖去蓝光 · 82% 亮度）</string>
+    <string name="set_eyecare_level_medium_desc">适中 · 推荐（暖色防刺眼 · 68% 亮度）</string>
+    <string name="set_eyecare_level_night_desc">夜间偏深（深暖护眼 · 52% 亮度）</string>
+    <string name="set_eyecare_window_title">护眼定时时段</string>
+    <string name="set_eyecare_window_hint">例如 1800-0700 或 19:00-22:30</string>
+    <string name="set_eyecare_window_invalid">时段格式不对，示例：1800-0700</string>
 </resources>

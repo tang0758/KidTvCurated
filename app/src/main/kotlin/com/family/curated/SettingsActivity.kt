@@ -162,6 +162,7 @@ class SettingsActivity : AppCompatActivity(), SettingsHost {
         val list = ArrayList<Entry>()
         groups.forEach { list.addAll(it.rows()) }
         adapter.submit(list)
+        com.family.curated.ui.EyeCareOverlay.apply(this)
         // notifyDataSetChanged 之后布局还没跑完，第一次 post 常常找不到 ViewHolder：
         // 找不到就再来一帧，避免"进了设置页方向键没反应"
         val target = if (focusPos in 0 until adapter.itemCount) focusPos else adapter.indexOfFirstRow()

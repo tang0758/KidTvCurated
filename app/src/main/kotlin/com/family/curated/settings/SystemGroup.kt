@@ -5,9 +5,11 @@ import com.family.curated.R
 import com.family.curated.data.ClockGuard
 import com.family.curated.data.ExtWatchTracker
 import com.family.curated.data.Extras
+import com.family.curated.data.EyeCareMath
 import com.family.curated.data.Features
 import com.family.curated.data.RemoteControl
 import com.family.curated.data.Store
+import com.family.curated.data.WindowMath
 import org.json.JSONObject
 
 /**
@@ -25,7 +27,8 @@ class SystemGroup(private val h: SettingsHost) : SettingsGroup {
         "remainingNotice" to R.string.set_notice,
         "remoteControl" to R.string.set_remote,
         "autoNext" to R.string.set_autonext,
-        "report" to R.string.set_report
+        "report" to R.string.set_report,
+        "eyeCare" to R.string.set_eyecare
     )
 
     override fun rows(): List<Entry> = buildList {
@@ -83,6 +86,28 @@ class SystemGroup(private val h: SettingsHost) : SettingsGroup {
                 onOff("report")
             ) { toggleFeature("report", h.str(R.string.set_report)) }
         )
+        // RQ-006 护眼模式：暖色防蓝光遮罩 + 柔暗亮度（播放页除外），支持全天 / 定时与三档强度
+        add(
+            Entry.Row(
+                h.str(R.string.set_eyecare),
+                if (Extras.feature("eyeCare")) h.str(R.string.set_eyecare_on)
+                else h.str(R.string.set_eyecare_off),
+                onOff("eyeCare")
+            ) { toggleFeature("eyeCare", h.str(R.string.set_eyecare)) }
+        )
+        val ec = Extras.eyeCare()
+        val modeLabel = if (ec.scheduleMode == EyeCareMath.ScheduleMode.TIMED) {
+            h.str(R.string.set_eyecare_mode_timed, ec.window)
+        } else {
+            h.str(R.string.set_eyecare_mode_all)
+        }
+        add(
+            Entry.Row(
+                h.str(R.string.set_eyecare_cfg),
+                h.str(R.string.set_eyecare_cfg_sub),
+                h.str(R.string.set_eyecare_summary, modeLabel, eyeCareLevelName(ec.level))
+            ) { editEyeCareConfig() }
+        )
         // 改过日期 / 时间被系统校回时才会出现：平时家长不该看到这一行
         val anomalies = ClockGuard.anomalyCount()
         if (anomalies > 0 || ClockGuard.frozen()) {
@@ -110,6 +135,80 @@ class SystemGroup(private val h: SettingsHost) : SettingsGroup {
                 "v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})"
             ) { showAbout() }
         )
+    }
+
+    private fun eyeCareLevelName(level: EyeCareMath.Level): String = when (level) {
+        EyeCareMath.Level.LIGHT -> h.str(R.string.set_eyecare_level_light)
+        EyeCareMath.Level.MEDIUM -> h.str(R.string.set_eyecare_level_medium)
+        EyeCareMath.Level.NIGHT -> h.str(R.string.set_eyecare_level_night)
+    }
+
+    private fun saveEyeCareConfig(next: EyeCareMath.Config) {
+        h.save({ root: JSONObject ->
+            val o = root.optJSONObject("eyeCare") ?: JSONObject().also { root.put("eyeCare", it) }
+            o.put("scheduleMode", next.scheduleMode.key)
+            o.put("window", next.window.ifBlank { EyeCareMath.DEFAULT_WINDOW })
+            o.put("level", next.level.key)
+        }, {
+            Extras.saveEyeCare(next)
+        }, h.str(R.string.set_eyecare_cfg))
+    }
+
+    private fun editEyeCareConfig() {
+        val cur = Extras.eyeCare()
+        val opts = listOf(
+            h.str(R.string.set_eyecare_opt_level, eyeCareLevelName(cur.level)),
+            h.str(R.string.set_eyecare_opt_all),
+            h.str(R.string.set_eyecare_opt_timed_default),
+            h.str(R.string.set_eyecare_opt_timed_custom, cur.window)
+        )
+        h.act.darkDialog()
+            .setTitle(h.str(R.string.set_eyecare_cfg))
+            .setItems(opts.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> pickEyeCareLevel(cur)
+                    1 -> saveEyeCareConfig(cur.copy(scheduleMode = EyeCareMath.ScheduleMode.ALL_DAY))
+                    2 -> saveEyeCareConfig(
+                        cur.copy(
+                            scheduleMode = EyeCareMath.ScheduleMode.TIMED,
+                            window = EyeCareMath.DEFAULT_WINDOW
+                        )
+                    )
+                    3 -> editEyeCareWindow(cur)
+                }
+            }
+            .setNegativeButton(h.str(R.string.common_cancel), null)
+            .show()
+    }
+
+    private fun pickEyeCareLevel(cur: EyeCareMath.Config) {
+        val levels = listOf(EyeCareMath.Level.LIGHT, EyeCareMath.Level.MEDIUM, EyeCareMath.Level.NIGHT)
+        val labels = listOf(
+            h.str(R.string.set_eyecare_level_light_desc),
+            h.str(R.string.set_eyecare_level_medium_desc),
+            h.str(R.string.set_eyecare_level_night_desc)
+        )
+        h.act.pickDialog(h.str(R.string.set_eyecare_level_title), labels, levels.indexOf(cur.level)) { i ->
+            saveEyeCareConfig(cur.copy(level = levels[i]))
+        }
+    }
+
+    private fun editEyeCareWindow(cur: EyeCareMath.Config) {
+        val initial = WindowMath.parse(cur.window)?.let { WindowMath.compact(it) }.orEmpty()
+        val input = h.act.inputField(h.str(R.string.set_eyecare_window_hint), initial)
+        h.act.darkDialog()
+            .setTitle(h.str(R.string.set_eyecare_window_title))
+            .setView(input)
+            .setPositiveButton(h.str(R.string.common_save)) { _, _ ->
+                val norm = EyeCareMath.normalizeWindowText(input.text.toString())
+                if (norm == null) {
+                    h.toast(h.str(R.string.set_eyecare_window_invalid), long = true)
+                    return@setPositiveButton
+                }
+                saveEyeCareConfig(cur.copy(scheduleMode = EyeCareMath.ScheduleMode.TIMED, window = norm))
+            }
+            .setNegativeButton(h.str(R.string.common_cancel), null)
+            .show()
     }
 
     private fun onOff(name: String): String =

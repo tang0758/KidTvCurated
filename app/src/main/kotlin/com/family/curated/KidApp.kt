@@ -21,6 +21,7 @@ import com.family.curated.data.StateBackup
 import com.family.curated.data.Store
 import com.family.curated.data.TimeNotice
 import com.family.curated.data.WatchClock
+import com.family.curated.ui.EyeCareOverlay
 
 /**
  * 全局时间守卫：任何界面（包括剧集列表、播放页）到了不可用时段都会被锁屏盖住，
@@ -79,6 +80,10 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
                     PlaylistSync.nudge()
                 }
                 lastInteractive = interactive
+                // 护眼模式按配置/时段秒级自动切换（播放页与息屏待机暗屏态除外）
+                if (interactive && a != null && a !is PlayerActivity && (a !is LockActivity || !a.isDimmedMode())) {
+                    EyeCareOverlay.apply(a)
+                }
                 // 息屏待机时不轮询读 NAS（让 NAS 硬盘可休眠）；只保留已有脏数据的收尾同步
                 if (interactive) {
                     PlaylistSync.tick(locked = (a is LockActivity))
@@ -252,6 +257,12 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
         if (Extras.appLaunchActive()) Extras.clearAppLaunch()
         // 从播放页 / 锁屏 / 别的应用回到主界面时，立刻查一次清单（下一次 1 秒 tick 生效）
         if (a is MainActivity) PlaylistSync.nudge()
+        // 非播放页统一按护眼配置生效，播放页显式清掉护眼遮罩与窗口亮度覆写
+        when {
+            a is PlayerActivity -> EyeCareOverlay.clear(a)
+            a is LockActivity && a.isDimmedMode() -> Unit
+            else -> EyeCareOverlay.apply(a)
+        }
     }
     override fun onActivityPaused(a: Activity) {
         if (current === a) {

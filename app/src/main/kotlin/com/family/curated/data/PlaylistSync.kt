@@ -111,6 +111,7 @@ object PlaylistSync {
             Extras.saveKiosk(pl.kiosk)
             Extras.saveApps(pl.apps)
             Extras.saveFeatures(pl.features)
+            Extras.saveEyeCare(pl.eyeCare)
             Extras.saveConfigVersion(pl.configVersion)
         }
         Store.playlistAppsSignature = appsSignature(pl.apps)

@@ -32,6 +32,7 @@ import com.family.curated.data.Smb
 import com.family.curated.data.StateBackup
 import com.family.curated.data.Store
 import com.family.curated.databinding.ActivityLockBinding
+import com.family.curated.ui.EyeCareOverlay
 import com.family.curated.ui.PinPadDialog
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -125,9 +126,12 @@ class LockActivity : AppCompatActivity() {
         }
     }
 
+    fun isDimmedMode(): Boolean = dimmed
+
     private fun enterDimMode() {
         if (dimmed) return
         dimmed = true
+        EyeCareOverlay.clear(this)
         applyBrightness(true)
         b.dimOverlay.animate().cancel()
         b.dimOverlay.visibility = View.VISIBLE
@@ -139,6 +143,7 @@ class LockActivity : AppCompatActivity() {
         if (!dimmed && b.dimOverlay.visibility != View.VISIBLE) return
         dimmed = false
         applyBrightness(false)
+        EyeCareOverlay.apply(this)
         b.dimOverlay.animate().cancel()
         if (!animate) {
             b.dimOverlay.alpha = 0f
