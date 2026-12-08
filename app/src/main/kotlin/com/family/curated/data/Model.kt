@@ -111,6 +111,7 @@ data class Features(val on: Map<String, Boolean> = emptyMap()) {
     val report: Boolean get() = value("report")
     val kioskPullback: Boolean get() = value("kioskPullback")
     val eyeCare: Boolean get() = value("eyeCare")
+    val familyBoard: Boolean get() = value("familyBoard")
 
     fun value(name: String): Boolean = on[name] ?: defaultOf(name)
 
@@ -133,7 +134,8 @@ data class Features(val on: Map<String, Boolean> = emptyMap()) {
             // OPT-08 周报只读、不改任何行为，默认开；出问题在设置页或 JSON 里关掉，入口立刻消失
             "report" to true,
             "kioskPullback" to true,  // 儿童锁「被切走后拉回」，老行为，默认开
-            "eyeCare" to false        // RQ-006 护眼模式：新功能，默认关，由家长在设置或 8765 开启
+            "eyeCare" to false,       // RQ-006 护眼模式：新功能，默认关，由家长在设置或 8765 开启
+            "familyBoard" to false    // RQ-009 家庭公告板与待办：新功能，默认关，配置公网服务后开启
         )
 
         fun defaultOf(name: String): Boolean = DEFAULTS[name] ?: false
@@ -186,6 +188,35 @@ object EyeCareConfigJson {
     }
 }
 
+/** 家庭公告板公网服务配置 JSON 编解码（与 FamilyBoardMath.Config 解耦，保证纯 JVM 单测无 org.json 依赖） */
+object FamilyBoardConfigJson {
+    fun toJson(c: FamilyBoardMath.Config): String = JSONObject().apply {
+        put("url", FamilyBoardMath.normalizeUrl(c.url))
+        put("token", c.token.trim())
+        put("pollSeconds", FamilyBoardMath.clampPollSeconds(c.pollSeconds))
+    }.toString()
+
+    fun parse(o: JSONObject?): FamilyBoardMath.Config {
+        if (o == null) return FamilyBoardMath.Config()
+        return FamilyBoardMath.Config(
+            url = FamilyBoardMath.normalizeUrl(o.optString("url", "")),
+            token = o.optString("token", "").trim(),
+            pollSeconds = FamilyBoardMath.clampPollSeconds(
+                o.optInt("pollSeconds", FamilyBoardMath.DEFAULT_POLL_SECONDS)
+            )
+        )
+    }
+
+    fun fromJson(raw: String?): FamilyBoardMath.Config {
+        if (raw.isNullOrBlank()) return FamilyBoardMath.Config()
+        return try {
+            parse(JSONObject(raw))
+        } catch (_: Exception) {
+            FamilyBoardMath.Config()
+        }
+    }
+}
+
 data class Playlist(
     val nas: NasConfig?,
     val sections: List<Section>,
@@ -198,6 +229,7 @@ data class Playlist(
     val autoRefresh: AutoRefresh = AutoRefresh(), // 清单变更自动同步策略
     val features: Features = Features(),  // 远程功能开关；缺字段 = 默认值
     val eyeCare: EyeCareMath.Config = EyeCareMath.Config(), // RQ-006 护眼配置（全天/定时、时段、强度）
+    val familyBoard: FamilyBoardMath.Config = FamilyBoardMath.Config(), // RQ-009 家庭公告板公网服务配置
     val configVersion: String = ""        // 配置版本号（由编辑器/电视端写入时自动打时间戳）
 ) {
     val gateSections: List<Section> get() = sections.filter { it.gate }
@@ -308,6 +340,7 @@ object PlaylistParser {
             autoRefresh = AutoRefresh.parse(root.optJSONObject("autoRefresh")),
             features = Features.parse(root.optJSONObject("features")),
             eyeCare = EyeCareConfigJson.parse(root.optJSONObject("eyeCare")),
+            familyBoard = FamilyBoardConfigJson.parse(root.optJSONObject("familyBoard")),
             configVersion = root.optString("configVersion", "").trim()
         )
     }

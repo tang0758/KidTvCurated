@@ -417,6 +417,13 @@ function normalize(d){
   if (EC.scheduleMode !== "timed") EC.scheduleMode = "all";
   if (!EC.window) EC.window = "18:00-07:00";
   if (!["light", "medium", "night"].includes(EC.level)) EC.level = "medium";
+  // RQ-009：家庭公告板与待办（独立公网服务版），默认关闭
+  if (F.familyBoard === undefined) F.familyBoard = false;
+  if (!d.familyBoard || typeof d.familyBoard !== "object") d.familyBoard = {};
+  const FB = d.familyBoard;
+  FB.url = String(FB.url || "").trim().replace(/\/+$/, "");
+  FB.token = String(FB.token || "").trim();
+  FB.pollSeconds = Math.max(15, Math.min(3600, Number(FB.pollSeconds) || 60));
   // 文本域用这个虚拟字段；以 _ 开头，保存时会被 cleanKeys 自动剔除
   A._entriesText = A.entries.map(e => typeof e === "string" ? e :
     ((e && e.package ? e.package : "") + (e && e.label ? " | " + e.label : "")))
@@ -497,6 +504,12 @@ function payload(){
     EC.scheduleMode = EC.scheduleMode === "timed" ? "timed" : "all";
     EC.window = String(EC.window || "").trim() || "18:00-07:00";
     if (!["light", "medium", "night"].includes(EC.level)) EC.level = "medium";
+  }
+  if (d.familyBoard){
+    const FB = d.familyBoard;
+    FB.url = String(FB.url || "").trim().replace(/\/+$/, "");
+    FB.token = String(FB.token || "").trim();
+    FB.pollSeconds = Math.max(15, Math.min(3600, Number(FB.pollSeconds) || 60));
   }
   if (d.learning){
     const L = d.learning;
@@ -897,6 +910,17 @@ function renderRules(){
         '<option value="night"' + (d.eyeCare.level === "night" ? " selected" : "") + '>夜间偏深（深暖护眼 · 52% 亮度）</option>' +
       '</select></label>' +
     '</div>' +
+    chk("features.familyBoard", "家庭看板：首页与锁屏展示公告板与家庭待办（连接独立公网服务，ETag 增量同步）", F.familyBoard === true) +
+    '<div class="grid" style="margin:8px 0 6px 26px">' +
+      '<label>公网服务地址<input data-bind="familyBoard.url" value="' + esc(d.familyBoard.url || "") + '" placeholder="http://43.155.203.226:8780"></label>' +
+      '<label>长期访问码（fb_...，可用下方 6 位配对码自动获取）<input type="password" data-bind="familyBoard.token" value="' + esc(d.familyBoard.token || "") + '" placeholder="由 6 位配对码自动换取的 fb_... 令牌"></label>' +
+      '<label>轮询周期（秒）<input type="number" min="15" max="3600" data-bind="familyBoard.pollSeconds" value="' + esc(d.familyBoard.pollSeconds || 60) + '"></label>' +
+    '</div>' +
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px 26px">' +
+      '<input id="fbPairCode" type="text" maxlength="12" placeholder="输入手机端生成的 6 位电视配对码" style="max-width:260px">' +
+      '<button type="button" class="btn" onclick="pairFamilyBoardFromConsole()">📺 用 6 位配对码绑定电视</button>' +
+      '<span id="fbPairMsg" class="sub"></span>' +
+    '</div>' +
     '<p class="empty">「后台拉回」关掉后按 Home / 切到别的应用不再被拉回，「主界面拦截返回键」和时段锁屏照旧；' +
     '只有在个别电视上拉回会和投屏、系统弹窗打架时才关。<br>' +
     '「外部应用计时」默认开：曾经孩子从应用入口进优酷 2 小时不进账，50 分钟上限永远触发不了。' +
@@ -906,6 +930,49 @@ function renderRules(){
     '「自动连播」默认关：打开后孩子看完整季只需按一次遥控器，但时长消耗会明显变快；' +
     '到每日上限 / 时段结束时仍会停下并锁屏。</p></div>';
   body.innerHTML = h;
+}
+
+async function pairFamilyBoardFromConsole(){
+  const d = S.data;
+  if (!d) return;
+  if (!d.familyBoard) d.familyBoard = {};
+  const msg = document.getElementById("fbPairMsg");
+  const codeEl = document.getElementById("fbPairCode");
+  const rawUrl = String(d.familyBoard.url || "").trim().replace(/\/+$/, "");
+  const code = String(codeEl ? codeEl.value : "").trim();
+  if (!rawUrl){
+    if (msg) msg.textContent = "请先填写公网服务地址（如 http://43.155.203.226:8780）";
+    return;
+  }
+  if (!code){
+    if (msg) msg.textContent = "请先输入手机端生成的 6 位电视配对码";
+    return;
+  }
+  const base = /^https?:\/\//i.test(rawUrl) ? rawUrl : ("http://" + rawUrl);
+  if (msg) msg.textContent = "正在配对…";
+  try {
+    const r = await fetch(base + "/api/auth/claim", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({code})
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.token){
+      if (msg) msg.textContent = "配对失败：" + (data.error || ("HTTP " + r.status));
+      return;
+    }
+    d.familyBoard.url = base;
+    d.familyBoard.token = data.token;
+    if (!d.features) d.features = {};
+    d.features.familyBoard = true;
+    S.dirty = true;
+    if (typeof updateSaveBtn === "function") updateSaveBtn();
+    renderRules();
+    const m2 = document.getElementById("fbPairMsg");
+    if (m2) m2.textContent = "✅ 配对成功！已自动填入长期访问码，请点右上角「保存 tv.json」即可同步到电视";
+  } catch (e) {
+    if (msg) msg.textContent = "请求失败：" + e.message;
+  }
 }
 
 function splitZhNote(note){

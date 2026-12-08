@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="家庭看板">
+<title>家庭公告板与待办</title>
+<style>
+  :root {
+    --bg: #0f1420;
+    --card: #182032;
+    --card2: #1f2940;
+    --border: #2a3652;
+    --text: #f2f4f8;
+    --sub: #9aa3b2;
+    --accent: #ffc44d;
+    --green: #3dd68c;
+    --red: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 14px; flex-wrap: wrap;
+  }
+  header h1 { margin: 0; font-size: 20px; }
+  .pill {
+    background: var(--card2); border: 1px solid var(--border); color: var(--sub);
+    padding: 6px 12px; border-radius: 999px; font-size: 13px; cursor: pointer;
+  }
+  .pill.accent { color: var(--accent); border-color: rgba(255,196,77,.45); }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 14px; margin-bottom: 14px;
+  }
+  .card h2 {
+    margin: 0 0 10px 0; font-size: 16px; display: flex;
+    align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input, select, textarea {
+    background: #101726; color: var(--text); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; font-size: 15px; width: 100%;
+  }
+  textarea { resize: vertical; min-height: 68px; }
+  button.primary {
+    background: var(--accent); color: #111; border: none; border-radius: 10px;
+    padding: 10px 18px; font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  button.ghost {
+    background: transparent; color: var(--sub); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer;
+  }
+  button.danger { color: var(--red); border-color: rgba(248,113,113,.35); }
+  .item {
+    background: var(--card2); border: 1px solid var(--border);
+    border-radius: 11px; padding: 11px 12px; margin-bottom: 8px;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  }
+  .item.pinned { border-color: rgba(255,196,77,.55); }
+  .item.done .title { text-decoration: line-through; color: var(--sub); }
+  .title { font-size: 15px; word-break: break-word; }
+  .meta { font-size: 12px; color: var(--sub); margin-top: 4px; }
+  .actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .todo-check {
+    width: 22px; height: 22px; margin-top: 2px; cursor: pointer; accent-color: var(--green);
+    flex-shrink: 0;
+  }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #1f2940; border: 1px solid var(--accent); color: var(--text);
+    padding: 9px 16px; border-radius: 999px; font-size: 14px; display: none; z-index: 99;
+    max-width: 90vw; text-align: center;
+  }
+  .empty { color: var(--sub); font-size: 14px; padding: 8px 0; }
+  .hint { color: var(--sub); font-size: 13px; margin: 6px 0 10px 0; }
+  .result-box {
+    background: #0d1524; border: 1px dashed var(--accent); border-radius: 10px;
+    padding: 12px; margin-top: 10px;
+  }
+  .big-code {
+    font-size: 32px; font-weight: 800; letter-spacing: 6px; color: var(--accent);
+    text-align: center; margin: 6px 0;
+  }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 12px; background: #22304b; color: #9fc2ff; margin-left: 6px;
+  }
+  .badge.admin { color: var(--accent); }
+  .badge.tv { color: var(--green); }
+  details { font-size: 13px; color: var(--sub); }
+  pre {
+    background: #0b101b; border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px; overflow-x: auto; font-size: 12px; color: #cbd5e1;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>📌 家庭公告板与待办 <span id="meBadge" class="badge hidden"></span></h1>
+    <div class="row">
+      <button class="pill hidden" id="btnRefresh" type="button">🔄 刷新</button>
+      <button class="pill hidden" id="btnSettings" type="button">⚙️ 设置</button>
+    </div>
+  </header>
+
+  <!-- 首次初始化卡片（无需接触 .env） -->
+  <section class="card hidden" id="setupCard">
+    <h2>🎉 首次使用 · 设置家长管理员口令</h2>
+    <p class="hint">只需设置一次，以后直接用这个口令登录；家人手机和客厅电视可由你在页面内一键发邀请链接或 6 位配对码，全程无需碰服务器。</p>
+    <div class="row">
+      <input id="inpSetupLabel" type="text" value="爸爸" placeholder="你的称呼（如：爸爸 / 妈妈）">
+      <input id="inpSetupPw" type="password" placeholder="设置管理员口令（至少 6 位）" style="margin-top:8px">
+      <input id="inpSetupPw2" type="password" placeholder="再输入一次确认" style="margin-top:8px">
+      <button class="primary" id="btnSetup" type="button" style="margin-top:10px;width:100%">完成初始化并进入看板</button>
+    </div>
+  </section>
+
+  <!-- 登录卡片：支持管理员口令 / 邀请码 / 已有访问码 -->
+  <section class="card hidden" id="loginCard">
+    <h2>登录家庭看板</h2>
+    <div class="row">
+      <input id="inpLoginLabel" type="text" placeholder="你的称呼（如：爸爸 / 妈妈，发帖自动署名）">
+      <input id="inpLoginPw" type="password" placeholder="家长管理员口令" style="margin-top:8px">
+      <button class="primary" id="btnLogin" type="button" style="margin-top:8px;width:100%">管理员口令登录</button>
+    </div>
+    <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
+    <details>
+      <summary style="cursor:pointer;color:var(--accent)">我是家人（有邀请码）或已有设备访问码</summary>
+      <div class="row" style="margin-top:10px">
+        <input id="inpClaimCode" type="text" placeholder="粘贴邀请码或 6 位配对码">
+        <button class="ghost" id="btnClaim" type="button" style="width:100%;margin-top:6px">使用邀请码加入</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <input id="inpRawToken" type="password" placeholder="或直接输入已有设备 Token / 应急访问码">
+        <button class="ghost" id="btnRawLogin" type="button" style="width:100%;margin-top:6px">使用访问码直连</button>
+      </div>
+    </details>
+  </section>
+
+  <!-- 主应用：看板视图 -->
+  <main id="appMain" class="hidden">
+    <div id="boardView">
+      <section class="card">
+        <h2>快速发一条</h2>
+        <textarea id="inpQuick" placeholder="直接输入内容；也可用前缀自动分类：&#10;置顶：今晚外婆来做饭&#10;待办：周六换净水器滤芯"></textarea>
+        <div class="row" style="margin-top:10px">
+          <select id="selKind" style="width:auto;flex:1;min-width:110px">
+            <option value="notice">📢 发公告</option>
+            <option value="todo">☑️ 加待办</option>
+          </select>
+          <select id="selExpiry" style="width:auto;flex:1;min-width:110px">
+            <option value="forever">长期有效</option>
+            <option value="today">仅今日有效</option>
+            <option value="3d">3 天后过期</option>
+            <option value="7d">7 天后过期</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap">
+            <input type="checkbox" id="chkPinned" style="width:18px;height:18px"> 置顶
+          </label>
+          <button class="primary" id="btnSubmit" type="button">发布上墙</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>
+          <span>📢 公告板 / 备忘录 <small id="noticeCount" style="color:var(--sub)"></small></span>
+        </h2>
+        <div id="noticeList"></div>
+      </section>
+
+      <section class="card">
+        <h2>
+          <span>☑️ 家庭待办 <small id="todoCount" style="color:var(--sub)"></small></span>
+          <button class="ghost" id="btnClearDone" type="button">清理已完成</button>
+        </h2>
+        <div id="todoList"></div>
+      </section>
+    </div>
+
+    <!-- 设置视图（由顶部「⚙️ 设置」进入） -->
+    <div id="settingsView" class="hidden">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <button class="pill accent" id="btnBackBoard" type="button">← 返回看板</button>
+        <button class="pill" id="btnLogout" type="button" style="color:var(--red);border-color:rgba(248,113,113,.35)">退出登录</button>
+      </div>
+
+      <!-- 仅管理员可见：家人邀请 & 电视配对 & 设备管理 -->
+      <section class="card hidden" id="adminCard">
+        <h2>👥 邀请家人 &amp; 📺 绑定客厅电视</h2>
+        <p class="hint">家人手机用「一次性邀请链接」点开即登录；客厅电视只需在设置里输入「6 位配对码」即可自动绑定，全程无需抄写长访问码。</p>
+
+        <div class="row" style="margin-bottom:10px">
+          <input id="inpInviteLabel" type="text" placeholder="家人称呼（例如：妈妈 / 外婆）" style="flex:1;min-width:160px">
+          <button class="primary" id="btnGenLink" type="button">生成家人邀请链接</button>
+        </div>
+
+        <div class="row">
+          <input id="inpTvLabel" type="text" value="客厅电视" placeholder="电视名称" style="flex:1;min-width:160px">
+          <button class="ghost" id="btnGenTv" type="button" style="padding:10px 14px;color:var(--green);border-color:rgba(61,214,140,.45)">📺 生成电视 6 位配对码</button>
+        </div>
+
+        <div id="inviteResult" class="result-box hidden"></div>
+
+        <details style="margin-top:14px" id="devicesDetails">
+          <summary style="cursor:pointer;color:var(--accent)">📱 已绑定设备列表（可随时一键吊销）</summary>
+          <div id="deviceList" style="margin-top:10px"></div>
+        </details>
+
+        <details style="margin-top:10px">
+          <summary style="cursor:pointer;color:var(--sub)">🔐 修改家长管理员口令</summary>
+          <div class="row" style="margin-top:10px">
+            <input id="inpOldPw" type="password" placeholder="当前管理员口令">
+            <input id="inpNewPw" type="password" placeholder="新管理员口令（至少 6 位）" style="margin-top:6px">
+            <button class="ghost" id="btnChangePw" type="button" style="margin-top:6px">确认修改口令</button>
+          </div>
+        </details>
+      </section>
+
+      <section class="card">
+        <details>
+          <summary style="cursor:pointer;color:var(--accent)">⚡ 手机快捷指令 / 机器人一键发帖 Webhook</summary>
+          <p style="margin:8px 0">支持在 iOS 快捷指令或外部机器人向 <code>POST /api/quick</code> 发送 JSON，前缀自动分流（<code>置顶：</code> / <code>公告：</code> / <code>待办：</code>）：</p>
+          <pre id="webhookDemo"></pre>
+          <div class="row" style="margin-top:8px">
+            <button class="ghost" id="btnCopyToken" type="button">📋 复制当前设备 Token</button>
+            <button class="ghost" id="btnCopyCurl" type="button" style="color:var(--accent);border-color:rgba(255,196,77,.45)">📋 复制带真实 Token 的 curl 命令</button>
+          </div>
+        </details>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const LS_TOKEN = "kidtv_fb_token";
+const LS_AUTHOR = "kidtv_fb_author";
+let state = { notices: [], todos: [], me: null };
+
+const $ = id => document.getElementById(id);
+function toast(msg) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.style.display = "none"; }, 2600);
+}
+function getToken() { return localStorage.getItem(LS_TOKEN) || ""; }
+function getAuthor() { return localStorage.getItem(LS_AUTHOR) || (state.me && state.me.label) || ""; }
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {});
+  if (!opts.noAuth && getToken()) headers["Authorization"] = "Bearer " + getToken();
+  if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  const r = await fetch(path, Object.assign({}, opts, { headers }));
+  if (r.status === 401 && !opts.noAuth) {
+    localStorage.removeItem(LS_TOKEN);
+    await routeEntry("登录已失效，请重新登录");
+    throw new Error("unauthorized");
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+}
+
+function hideAllViews() {
+  $("setupCard").classList.add("hidden");
+  $("loginCard").classList.add("hidden");
+  $("appMain").classList.add("hidden");
+  $("btnRefresh").classList.add("hidden");
+  $("btnSettings").classList.add("hidden");
+  $("meBadge").classList.add("hidden");
+}
+
+function openSettingsView(open) {
+  $("boardView").classList.toggle("hidden", open);
+  $("settingsView").classList.toggle("hidden", !open);
+  $("btnSettings").classList.toggle("accent", open);
+  if (open && state.me && state.me.role === "admin") loadDevices();
+}
+
+function showSetup() {
+  hideAllViews();
+  $("setupCard").classList.remove("hidden");
+}
+
+function showLogin(msg) {
+  hideAllViews();
+  $("loginCard").classList.remove("hidden");
+  $("inpLoginLabel").value = localStorage.getItem(LS_AUTHOR) || "";
+  if (msg) toast(msg);
+}
+
+function showApp() {
+  hideAllViews();
+  $("appMain").classList.remove("hidden");
+  $("btnRefresh").classList.remove("hidden");
+  $("btnSettings").classList.remove("hidden");
+  if (state.me) {
+    const b = $("meBadge");
+    const roleTxt = state.me.role === "admin" ? "管理员" : (state.me.role === "tv" ? "电视" : "家人");
+    b.textContent = `${state.me.label || roleTxt} · ${roleTxt}`;
+    b.className = "badge " + state.me.role;
+    b.classList.remove("hidden");
+    $("adminCard").classList.toggle("hidden", state.me.role !== "admin");
+  }
+  const base = location.origin;
+  $("webhookDemo").textContent =
+    `curl -X POST "${base}/api/quick" \\\n` +
+    `  -H "Authorization: Bearer <当前设备Token>" \\\n` +
+    `  -H "Content-Type: application/json" \\\n` +
+    `  -d '{"text":"待办：今晚给孩子洗水杯"}'`;
+}
+
+function esc(s) {
+  return String(s || "").replace(/[&<>"']/g, m => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[m]));
+}
+
+function fmtExpire(ms) {
+  if (!ms) return "长期有效";
+  const diff = ms - Date.now();
+  if (diff <= 0) return "已过期";
+  const hours = Math.ceil(diff / 3600000);
+  if (hours <= 24) return `约 ${hours} 小时后过期`;
+  return `约 ${Math.ceil(hours / 24)} 天后过期`;
+}
+
+function fmtShortTime(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const now = new Date();
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const startOf = t => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
+  const dayDiff = Math.round((startOf(now) - startOf(d)) / 86400000);
+  if (dayDiff === 0) return `今天 ${hm}`;
+  if (dayDiff === 1) return `昨天 ${hm}`;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+}
+
+function fmtTime(ms) {
+  if (!ms) return "尚未使用";
+  const d = new Date(ms);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function render() {
+  const ns = state.notices || [];
+  $("noticeCount").textContent = `(${ns.length})`;
+  $("noticeList").innerHTML = ns.length ? ns.map(n => {
+    const parts = [n.author ? esc(n.author) : "", fmtShortTime(n.createdAtMs || n.updatedAtMs), fmtExpire(n.expireAtMs)].filter(Boolean);
+    return `
+    <div class="item ${n.pinned ? "pinned" : ""}">
+      <div style="flex:1">
+        <div class="title">${n.pinned ? "📌 " : ""}${esc(n.content)}</div>
+        <div class="meta">${parts.join(" · ")}</div>
+      </div>
+      <div class="actions">
+        <button class="ghost" onclick="togglePin('${n.id}', ${!n.pinned})">${n.pinned ? "取消置顶" : "置顶"}</button>
+        <button class="ghost danger" onclick="delNotice('${n.id}')">删除</button>
+      </div>
+    </div>
+  `;
+  }).join("") : '<div class="empty">暂无有效公告，在上方发一条给家里人留言吧。</div>';
+
+  const ts = state.todos || [];
+  const pending = ts.filter(t => !t.done).length;
+  $("todoCount").textContent = `(未完成 ${pending} / 共 ${ts.length})`;
+  $("todoList").innerHTML = ts.length ? ts.map(t => {
+    const parts = [t.author ? esc(t.author) : "", fmtShortTime(t.createdAtMs || t.updatedAtMs)].filter(Boolean);
+    return `
+    <div class="item ${t.done ? "done" : ""}">
+      <input class="todo-check" type="checkbox" ${t.done ? "checked" : ""} onchange="toggleTodo('${t.id}')">
+      <div style="flex:1">
+        <div class="title">${esc(t.title)}</div>
+        ${parts.length ? `<div class="meta">${parts.join(" · ")}</div>` : ""}
+      </div>
+      <div class="actions">
+        <button class="ghost danger" onclick="delTodo('${t.id}')">删除</button>
+      </div>
+    </div>
+  `;
+  }).join("") : '<div class="empty">暂无家庭待办。</div>';
+}
+
+async function loadDevices() {
+  if (!state.me || state.me.role !== "admin") return;
+  try {
+    const r = await api("/api/admin/devices");
+    const list = r.devices || [];
+    $("deviceList").innerHTML = list.length ? list.map(d => {
+      const isMe = state.me && state.me.id === d.id;
+      return `
+      <div class="item">
+        <div style="flex:1">
+          <div class="title">${esc(d.label)} <span class="badge ${d.role}">${d.role}</span>${isMe ? '<span class="badge tv">当前设备</span>' : ""}</div>
+          <div class="meta">绑定于 ${fmtTime(d.createdAtMs)} · 最近活跃 ${fmtTime(d.lastUsedAtMs)}</div>
+        </div>
+        <div class="actions">
+          ${isMe ? "" : `<button class="ghost danger" onclick="revokeDevice('${d.id}', '${esc(d.label)}')">吊销</button>`}
+        </div>
+      </div>
+    `;
+    }).join("") : '<div class="empty">暂无已绑定设备</div>';
+  } catch (e) { /* ignore */ }
+}
+
+async function refresh() {
+  try {
+    const [me, data] = await Promise.all([api("/api/auth/me"), api("/api/board")]);
+    state.me = me;
+    state.notices = data.notices || [];
+    state.todos = data.todos || [];
+    showApp();
+    render();
+    if (me.role === "admin") loadDevices();
+  } catch (e) {
+    if (e.message !== "unauthorized") toast("加载失败：" + e.message);
+  }
+}
+
+async function copyText(txt) {
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast("已复制到剪贴板");
+  } catch (_) {
+    const ta = document.createElement("textarea");
+    ta.value = txt; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); document.body.removeChild(ta);
+    toast("已复制到剪贴板");
+  }
+}
+
+async function submitQuick() {
+  const text = $("inpQuick").value.trim();
+  if (!text) return toast("请先输入内容");
+  try {
+    await api("/api/quick", {
+      method: "POST",
+      body: JSON.stringify({
+        text,
+        kind: $("selKind").value,
+        pinned: $("chkPinned").checked,
+        expiry: $("selExpiry").value,
+        author: getAuthor()
+      })
+    });
+    $("inpQuick").value = "";
+    $("chkPinned").checked = false;
+    toast("已发布上墙");
+    await refresh();
+  } catch (e) { toast("发布失败：" + e.message); }
+}
+
+window.togglePin = async (id, pinned) => {
+  try { await api(`/api/notices/${id}`, { method: "PATCH", body: JSON.stringify({ pinned }) }); await refresh(); }
+  catch (e) { toast(e.message); }
+};
+window.delNotice = async (id) => {
+  try { await api(`/api/notices/${id}`, { method: "DELETE" }); await refresh(); }
+  catch (e) { toast(e.message); }
+};
+window.toggleTodo = async (id) => {
+  try { await api(`/api/todos/${id}/toggle`, { method: "POST", body: "{}" }); await refresh(); }
+  catch (e) { toast(e.message); }
+};
+window.delTodo = async (id) => {
+  try { await api(`/api/todos/${id}`, { method: "DELETE" }); await refresh(); }
+  catch (e) { toast(e.message); }
+};
+window.revokeDevice = async (id, label) => {
+  if (!confirm(`确定吊销「${label}」的访问权限吗？吊销后该设备需重新配对。`)) return;
+  try {
+    await api(`/api/admin/devices/${id}/revoke`, { method: "POST", body: "{}" });
+    toast("已吊销设备");
+    await loadDevices();
+  } catch (e) { toast(e.message); }
+};
+
+$("btnSetup").onclick = async () => {
+  const label = $("inpSetupLabel").value.trim() || "家长管理员";
+  const pw = $("inpSetupPw").value.trim();
+  const pw2 = $("inpSetupPw2").value.trim();
+  if (pw.length < 6) return toast("口令至少需要 6 位");
+  if (pw !== pw2) return toast("两次输入的口令不一致");
+  try {
+    const r = await api("/api/auth/setup", {
+      method: "POST", noAuth: true,
+      body: JSON.stringify({ passcode: pw, label })
+    });
+    localStorage.setItem(LS_TOKEN, r.token);
+    localStorage.setItem(LS_AUTHOR, r.device.label || label);
+    toast("初始化完成，欢迎使用！");
+    await refresh();
+  } catch (e) { toast("初始化失败：" + e.message); }
+};
+
+$("btnLogin").onclick = async () => {
+  const pw = $("inpLoginPw").value.trim();
+  const label = $("inpLoginLabel").value.trim() || "家长手机";
+  if (!pw) return toast("请输入管理员口令");
+  try {
+    const r = await api("/api/auth/login", {
+      method: "POST", noAuth: true,
+      body: JSON.stringify({ passcode: pw, label })
+    });
+    localStorage.setItem(LS_TOKEN, r.token);
+    localStorage.setItem(LS_AUTHOR, r.device.label || label);
+    $("inpLoginPw").value = "";
+    toast("登录成功");
+    await refresh();
+  } catch (e) { toast("登录失败：" + e.message); }
+};
+
+async function claimCode(code) {
+  const r = await api("/api/auth/claim", {
+    method: "POST", noAuth: true,
+    body: JSON.stringify({ code })
+  });
+  localStorage.setItem(LS_TOKEN, r.token);
+  if (r.device && r.device.label) localStorage.setItem(LS_AUTHOR, r.device.label);
+  toast(`欢迎加入：${(r.device && r.device.label) || "家人"}`);
+  await refresh();
+}
+
+$("btnClaim").onclick = async () => {
+  const code = $("inpClaimCode").value.trim();
+  if (!code) return toast("请输入邀请码或配对码");
+  try { await claimCode(code); } catch (e) { toast(e.message); }
+};
+
+$("btnRawLogin").onclick = async () => {
+  const tok = $("inpRawToken").value.trim();
+  if (!tok) return toast("请输入访问码");
+  localStorage.setItem(LS_TOKEN, tok);
+  await refresh();
+};
+
+$("btnGenLink").onclick = async () => {
+  const label = $("inpInviteLabel").value.trim() || "家人";
+  try {
+    const r = await api("/api/admin/invites", {
+      method: "POST",
+      body: JSON.stringify({ kind: "link", label, ttlMinutes: 10 })
+    });
+    const url = `${location.origin}/?invite=${encodeURIComponent(r.invite.code)}`;
+    const box = $("inviteResult");
+    box.classList.remove("hidden");
+    box.innerHTML =
+      `<div style="font-size:13px;color:var(--sub)">发给「${esc(label)}」的一次性邀请链接（10 分钟内有效，用完即废）：</div>` +
+      `<div style="word-break:break-all;margin:8px 0;font-size:13px;color:var(--accent)">${esc(url)}</div>` +
+      `<button class="primary" type="button" id="btnCopyInv" style="padding:7px 14px;font-size:13px">一键复制发微信</button>`;
+    $("btnCopyInv").onclick = () => copyText(url);
+  } catch (e) { toast(e.message); }
+};
+
+$("btnGenTv").onclick = async () => {
+  const label = $("inpTvLabel").value.trim() || "客厅电视";
+  try {
+    const r = await api("/api/admin/invites", {
+      method: "POST",
+      body: JSON.stringify({ kind: "tv", label, ttlMinutes: 5 })
+    });
+    const code = r.invite.code;
+    const box = $("inviteResult");
+    box.classList.remove("hidden");
+    box.innerHTML =
+      `<div style="font-size:13px;color:var(--sub);text-align:center">「${esc(label)}」6 位配对码（5 分钟内有效，用完即废）</div>` +
+      `<div class="big-code">${esc(code)}</div>` +
+      `<div style="font-size:12px;color:var(--sub);text-align:center">在电视「家长控制 → 系统 → 家庭看板服务地址 → 用 6 位配对码绑定」输入即可</div>`;
+  } catch (e) { toast(e.message); }
+};
+
+$("btnChangePw").onclick = async () => {
+  const cur = $("inpOldPw").value.trim();
+  const nw = $("inpNewPw").value.trim();
+  if (!cur || nw.length < 6) return toast("请输入原口令，且新口令至少 6 位");
+  try {
+    await api("/api/admin/passcode", {
+      method: "POST",
+      body: JSON.stringify({ currentPasscode: cur, newPasscode: nw })
+    });
+    $("inpOldPw").value = ""; $("inpNewPw").value = "";
+    toast("管理员口令已更新");
+  } catch (e) { toast(e.message); }
+};
+
+$("btnSettings").onclick = () => {
+  const isOpen = !$("settingsView").classList.contains("hidden");
+  openSettingsView(!isOpen);
+};
+$("btnBackBoard").onclick = () => openSettingsView(false);
+$("btnCopyToken").onclick = () => {
+  const tok = getToken();
+  if (!tok) return toast("当前未登录");
+  copyText(tok);
+};
+$("btnCopyCurl").onclick = () => {
+  const tok = getToken();
+  if (!tok) return toast("当前未登录");
+  const cmd =
+    `curl -X POST "${location.origin}/api/quick" \\\n` +
+    `  -H "Authorization: Bearer ${tok}" \\\n` +
+    `  -H "Content-Type: application/json" \\\n` +
+    `  -d '{"text":"待办：今晚给孩子洗水杯"}'`;
+  copyText(cmd);
+};
+$("btnLogout").onclick = async () => {
+  try { await api("/api/auth/logout", { method: "POST", body: "{}" }); } catch (_) {}
+  openSettingsView(false);
+  localStorage.removeItem(LS_TOKEN);
+  await routeEntry("已退出登录");
+};
+$("btnRefresh").onclick = refresh;
+$("btnSubmit").onclick = submitQuick;
+$("btnClearDone").onclick = async () => {
+  try {
+    const r = await api("/api/todos/clear-done", { method: "POST", body: "{}" });
+    toast(`已清理 ${r.removed || 0} 条已完成待办`);
+    await refresh();
+  } catch (e) { toast(e.message); }
+};
+
+async function routeEntry(msg) {
+  // 1. 若 URL 带有 ?invite=...，自动认领并清掉地址栏参数
+  const params = new URLSearchParams(location.search);
+  const inv = params.get("invite");
+  if (inv) {
+    history.replaceState(null, "", location.pathname);
+    try {
+      await claimCode(inv);
+      return;
+    } catch (e) {
+      toast("邀请链接无效或已过期：" + e.message);
+    }
+  }
+  // 2. 已有本地 Token 则直接进入
+  if (getToken()) {
+    await refresh();
+    return;
+  }
+  // 3. 查询服务端初始化状态
+  try {
+    const st = await api("/api/auth/status", { noAuth: true });
+    if (!st.initialized) {
+      showSetup();
+    } else {
+      showLogin(msg);
+    }
+  } catch (e) {
+    showLogin("无法连接服务：" + e.message);
+  }
+}
+
+routeEntry();
+</script>
+</body>
+</html>

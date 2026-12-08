@@ -67,6 +67,24 @@
                 android:textColor="#6EE7B7"
                 android:textSize="16sp" />
 
+            <!-- 家庭看板入口：RQ-009，features.familyBoard 为 true 时显示，免 PIN 直达 -->
+            <TextView
+                android:id="@+id/btnFamilyBoard"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="14dp"
+                android:background="@drawable/pill_bg"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp"
+                android:paddingTop="7dp"
+                android:paddingBottom="7dp"
+                android:text="@string/main_btn_family_board"
+                android:textColor="#FDE68A"
+                android:textSize="16sp"
+                android:visibility="gone" />
+
             <!-- 学习角入口：允许时段内可自由进锁屏学习角，按返回键回片单 -->
             <TextView
                 android:id="@+id/btnStudy"
@@ -359,6 +377,27 @@
                 android:layout_height="1dp"
                 android:background="#1E2533" />
         </LinearLayout>
+
+        <!-- 家庭置顶公告条：RQ-009，仅在开启家庭看板且存在有效置顶公告时显示 -->
+        <TextView
+            android:id="@+id/pinnedNoticeBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="16dp"
+            android:background="@drawable/pill_bg"
+            android:clickable="true"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:maxLines="1"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="7dp"
+            android:paddingBottom="7dp"
+            android:singleLine="true"
+            android:textColor="#FDE68A"
+            android:textSize="15sp"
+            android:visibility="gone" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvSections"

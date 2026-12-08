@@ -457,6 +457,12 @@ object Extras {
 
     fun saveEyeCare(v: EyeCareMath.Config) = p().edit().putString("eye_care", EyeCareConfigJson.toJson(v)).apply()
 
+    fun familyBoard(): FamilyBoardMath.Config =
+        FamilyBoardConfigJson.fromJson(p().getString("family_board", null))
+
+    fun saveFamilyBoard(v: FamilyBoardMath.Config) =
+        p().edit().putString("family_board", FamilyBoardConfigJson.toJson(v)).apply()
+
     private fun featureCache(): Map<String, Boolean> =
         featureMap ?: Features.fromJson(p().getString("features", null)).on.also { featureMap = it }
 

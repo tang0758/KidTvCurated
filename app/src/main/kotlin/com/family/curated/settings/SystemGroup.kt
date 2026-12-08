@@ -6,6 +6,8 @@ import com.family.curated.data.ClockGuard
 import com.family.curated.data.ExtWatchTracker
 import com.family.curated.data.Extras
 import com.family.curated.data.EyeCareMath
+import com.family.curated.data.FamilyBoardMath
+import com.family.curated.data.FamilyBoardStore
 import com.family.curated.data.Features
 import com.family.curated.data.RemoteControl
 import com.family.curated.data.Store
@@ -28,7 +30,8 @@ class SystemGroup(private val h: SettingsHost) : SettingsGroup {
         "remoteControl" to R.string.set_remote,
         "autoNext" to R.string.set_autonext,
         "report" to R.string.set_report,
-        "eyeCare" to R.string.set_eyecare
+        "eyeCare" to R.string.set_eyecare,
+        "familyBoard" to R.string.set_family_board
     )
 
     override fun rows(): List<Entry> = buildList {
@@ -107,6 +110,28 @@ class SystemGroup(private val h: SettingsHost) : SettingsGroup {
                 h.str(R.string.set_eyecare_cfg_sub),
                 h.str(R.string.set_eyecare_summary, modeLabel, eyeCareLevelName(ec.level))
             ) { editEyeCareConfig() }
+        )
+        // RQ-009 家庭公告板与待办（独立公网服务版）
+        add(
+            Entry.Row(
+                h.str(R.string.set_family_board),
+                if (Extras.feature("familyBoard")) h.str(R.string.set_family_board_on)
+                else h.str(R.string.set_family_board_off),
+                onOff("familyBoard")
+            ) { toggleFeature("familyBoard", h.str(R.string.set_family_board)) }
+        )
+        val fb = Extras.familyBoard()
+        val fbSummary = if (fb.url.isNotBlank()) {
+            fb.url.removePrefix("https://").removePrefix("http://")
+        } else {
+            h.str(R.string.set_family_board_unset)
+        }
+        add(
+            Entry.Row(
+                h.str(R.string.set_family_board_cfg),
+                h.str(R.string.set_family_board_cfg_sub),
+                fbSummary
+            ) { editFamilyBoardConfig() }
         )
         // 改过日期 / 时间被系统校回时才会出现：平时家长不该看到这一行
         val anomalies = ClockGuard.anomalyCount()
@@ -211,6 +236,112 @@ class SystemGroup(private val h: SettingsHost) : SettingsGroup {
             .show()
     }
 
+    private fun saveFamilyBoardConfig(next: FamilyBoardMath.Config) {
+        val clean = FamilyBoardMath.Config(
+            url = FamilyBoardMath.normalizeUrl(next.url),
+            token = next.token.trim(),
+            pollSeconds = FamilyBoardMath.clampPollSeconds(next.pollSeconds)
+        )
+        h.save({ root: JSONObject ->
+            val o = root.optJSONObject("familyBoard") ?: JSONObject().also { root.put("familyBoard", it) }
+            o.put("url", clean.url)
+            o.put("token", clean.token)
+            o.put("pollSeconds", clean.pollSeconds)
+        }, {
+            Extras.saveFamilyBoard(clean)
+            FamilyBoardStore.resetCache()
+            FamilyBoardStore.refreshNowAsync()
+        }, h.str(R.string.set_family_board_cfg))
+    }
+
+    private fun editFamilyBoardConfig() {
+        val cur = Extras.familyBoard()
+        val urlLabel = cur.url.ifBlank { h.str(R.string.set_family_board_unset) }
+        val tokenLabel = if (cur.token.isNotBlank()) {
+            h.str(R.string.set_family_board_token_set)
+        } else {
+            h.str(R.string.set_family_board_token_unset)
+        }
+        val opts = listOf(
+            h.str(R.string.set_family_board_opt_url, urlLabel),
+            h.str(R.string.set_family_board_opt_pair),
+            h.str(R.string.set_family_board_opt_token, tokenLabel),
+            h.str(R.string.set_family_board_opt_poll, FamilyBoardMath.clampPollSeconds(cur.pollSeconds))
+        )
+        h.act.darkDialog()
+            .setTitle(h.str(R.string.set_family_board_cfg))
+            .setItems(opts.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> editFamilyBoardUrl(cur)
+                    1 -> pairFamilyBoardByCode(cur)
+                    2 -> editFamilyBoardToken(cur)
+                    3 -> pickFamilyBoardPoll(cur)
+                }
+            }
+            .setNegativeButton(h.str(R.string.common_cancel), null)
+            .show()
+    }
+
+    private fun pairFamilyBoardByCode(cur: FamilyBoardMath.Config) {
+        if (cur.url.isBlank()) {
+            h.toast(h.str(R.string.set_family_board_pair_need_url), long = true)
+            return
+        }
+        val input = h.act.inputField(h.str(R.string.set_family_board_pair_hint), "")
+        h.act.darkDialog()
+            .setTitle(h.str(R.string.set_family_board_pair_title))
+            .setView(input)
+            .setPositiveButton(h.str(R.string.common_save)) { _, _ ->
+                val code = input.text.toString().trim()
+                if (code.isBlank()) return@setPositiveButton
+                h.toast(h.str(R.string.set_family_board_pair_working))
+                FamilyBoardStore.claimPairingCodeAsync(cur.url, code) { tok, err ->
+                    if (tok != null) {
+                        saveFamilyBoardConfig(cur.copy(token = tok))
+                        h.toast(h.str(R.string.set_family_board_pair_ok), long = true)
+                    } else {
+                        h.toast(h.str(R.string.set_family_board_pair_fail, err ?: ""), long = true)
+                    }
+                }
+            }
+            .setNegativeButton(h.str(R.string.common_cancel), null)
+            .show()
+    }
+
+    private fun editFamilyBoardUrl(cur: FamilyBoardMath.Config) {
+        val input = h.act.inputField(h.str(R.string.set_family_board_url_hint), cur.url)
+        h.act.darkDialog()
+            .setTitle(h.str(R.string.set_family_board_url_title))
+            .setView(input)
+            .setPositiveButton(h.str(R.string.common_save)) { _, _ ->
+                saveFamilyBoardConfig(cur.copy(url = input.text.toString()))
+            }
+            .setNegativeButton(h.str(R.string.common_cancel), null)
+            .show()
+    }
+
+    private fun editFamilyBoardToken(cur: FamilyBoardMath.Config) {
+        val input = h.act.inputField(h.str(R.string.set_family_board_token_hint), "")
+        h.act.darkDialog()
+            .setTitle(h.str(R.string.set_family_board_token_title))
+            .setView(input)
+            .setPositiveButton(h.str(R.string.common_save)) { _, _ ->
+                saveFamilyBoardConfig(cur.copy(token = input.text.toString()))
+            }
+            .setNegativeButton(h.str(R.string.common_cancel), null)
+            .show()
+    }
+
+    private fun pickFamilyBoardPoll(cur: FamilyBoardMath.Config) {
+        val options = listOf(30, 60, 120, 300)
+        val labels = options.map { h.str(R.string.set_family_board_poll_sec, it) }
+        val curSec = FamilyBoardMath.clampPollSeconds(cur.pollSeconds)
+        val idx = options.indexOf(curSec).let { if (it >= 0) it else 1 }
+        h.act.pickDialog(h.str(R.string.set_family_board_poll_title), labels, idx) { i ->
+            saveFamilyBoardConfig(cur.copy(pollSeconds = options[i]))
+        }
+    }
+
     private fun onOff(name: String): String =
         if (Extras.feature(name)) h.str(R.string.common_on) else h.str(R.string.common_off)
 
@@ -226,6 +357,7 @@ class SystemGroup(private val h: SettingsHost) : SettingsGroup {
         }, {
             Extras.saveFeatures(Features(Extras.features().on + (name to next)))
             if (name == "remoteControl" && next) RemoteControl.nudge()
+            if (name == "familyBoard" && next) FamilyBoardStore.refreshNowAsync()
         }, label)
     }
 

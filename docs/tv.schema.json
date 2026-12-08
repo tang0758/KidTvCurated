@@ -136,7 +136,8 @@
         "remainingNotice": { "type": "boolean", "default": true, "description": "播放页右上角显示剩余时间，剩 5 分钟 / 1 分钟各提示一次；外部应用放行结束前 2 分钟提示" },
         "remoteControl": { "type": "boolean", "default": false, "description": "每 15 秒读同目录的 control.json，执行立即锁屏 / 加时 / 暂停，并写 control.ack.json 回执" },
         "report": { "type": "boolean", "default": true, "description": "家长控制页顶部显示「本周报告」入口（电视端只读周报：7 天时长条形图含第三方应用分段、打卡、反复看、看到一半）" },
-        "eyeCare": { "type": "boolean", "default": false, "description": "开启首页及学习/报告界面暖色防蓝光遮罩与柔暗窗口亮度（播放页保持原色）" }
+        "eyeCare": { "type": "boolean", "default": false, "description": "开启首页及学习/报告界面暖色防蓝光遮罩与柔暗窗口亮度（播放页保持原色）" },
+        "familyBoard": { "type": "boolean", "default": false, "description": "开启首页「家庭看板」入口、置顶公告条与锁屏只读家庭摘要卡（RQ-009）" }
       }
     },
     "eyeCare": {
@@ -146,6 +147,15 @@
         "scheduleMode": { "type": "string", "enum": ["all", "timed"], "default": "all" },
         "window": { "type": "string", "default": "18:00-07:00" },
         "level": { "type": "string", "enum": ["light", "medium", "night"], "default": "medium" }
+      }
+    },
+    "familyBoard": {
+      "type": "object",
+      "description": "独立公网家庭看板服务连接参数（RQ-009）：公网 URL、访问码与增量轮询秒数",
+      "properties": {
+        "url": { "type": "string", "default": "", "description": "独立公网服务根地址，例如 https://board.example.com" },
+        "token": { "type": "string", "default": "", "description": "与公网服务 FAMILY_BOARD_TOKEN 一致的访问码" },
+        "pollSeconds": { "type": "integer", "minimum": 15, "maximum": 3600, "default": 60, "description": "电视端后台增量轮询间隔（秒，ETag/304）" }
       }
     },
     "allowedHours": { "$ref": "#/definitions/windows", "description": "旧版简写" },

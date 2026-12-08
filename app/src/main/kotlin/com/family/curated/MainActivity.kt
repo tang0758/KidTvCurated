@@ -19,6 +19,8 @@ import com.family.curated.data.Badges
 import com.family.curated.data.ClockGuard
 import com.family.curated.data.Extras
 import com.family.curated.data.ExtWatchTracker
+import com.family.curated.data.FamilyBoardMath
+import com.family.curated.data.FamilyBoardStore
 import com.family.curated.data.GateKeeper
 import com.family.curated.data.Item
 import com.family.curated.data.KioskKeys
@@ -95,6 +97,12 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** 家庭看板增量更新后刷新首页置顶公告条 */
+    private val familyBoardListener = FamilyBoardStore.Listener { _ ->
+        if (isFinishing || isDestroyed) return@Listener
+        updateFamilyBoardHeader()
+    }
+
     /** NAS 清单变了就无感重绘：复用 adapter，滚动位置和已解锁状态都留着 */
     private val syncListener = PlaylistSync.Listener { pl, reason ->
         if (isFinishing || isDestroyed) return@Listener
@@ -139,6 +147,22 @@ class MainActivity : AppCompatActivity() {
                 .setDuration(120).start()
         }
 
+        // RQ-009 家庭看板入口 & 置顶公告条：免 PIN 直达
+        b.btnFamilyBoard.setOnClickListener {
+            startActivity(Intent(this, FamilyBoardActivity::class.java))
+        }
+        b.btnFamilyBoard.setOnFocusChangeListener { v, has ->
+            v.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f)
+                .setDuration(120).start()
+        }
+        b.pinnedNoticeBar.setOnClickListener {
+            startActivity(Intent(this, FamilyBoardActivity::class.java))
+        }
+        b.pinnedNoticeBar.setOnFocusChangeListener { v, has ->
+            v.animate().scaleX(if (has) 1.02f else 1f).scaleY(if (has) 1.02f else 1f)
+                .setDuration(120).start()
+        }
+
         // 锁屏入口：进入普通锁屏界面；允许时段内按返回键可随时回到片单
         b.btnStudy.setOnClickListener { openLockScreen() }
         b.btnStudy.setOnFocusChangeListener { v, has ->
@@ -156,6 +180,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         PlaylistSync.register(syncListener)
+        FamilyBoardStore.register(familyBoardListener)
         // OPT-07：清单同步撞上「电视上有没写回 NAS 的修改」时，别静默下发旧设置
         PlaylistSync.onUnsyncedConflict = {
             if (!isFinishing && !isDestroyed && hasWindowFocus()) {
@@ -488,6 +513,7 @@ class MainActivity : AppCompatActivity() {
         val n = Badges.newCount()
         b.btnRewards.text = if (n > 0) "我的奖励 · $n 枚新勋章" else "我的奖励"
         b.btnReport.visibility = if (Extras.feature("report")) View.VISIBLE else View.GONE
+        updateFamilyBoardHeader()
 
         // 配置版本号（由编辑器/电视端写入时打上的时间戳）
         val cfgVer = (playlist?.configVersion ?: "").ifBlank { Extras.configVersion() }
@@ -720,10 +746,27 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         PlaylistSync.unregister(syncListener)
+        FamilyBoardStore.unregister(familyBoardListener)
         PlaylistSync.onUnsyncedConflict = null
         ui.removeCallbacks(clockTick)
         cancelIdleLock()
         super.onDestroy()
+    }
+
+    private fun updateFamilyBoardHeader() {
+        val enabled = Extras.feature("familyBoard")
+        b.btnFamilyBoard.visibility = if (enabled) View.VISIBLE else View.GONE
+        if (!enabled) {
+            b.pinnedNoticeBar.visibility = View.GONE
+            return
+        }
+        val top = FamilyBoardMath.topPinnedNotice(FamilyBoardStore.current().notices, System.currentTimeMillis())
+        if (top != null) {
+            b.pinnedNoticeBar.text = getString(R.string.main_pinned_notice_prefix, top.content)
+            b.pinnedNoticeBar.visibility = View.VISIBLE
+        } else {
+            b.pinnedNoticeBar.visibility = View.GONE
+        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

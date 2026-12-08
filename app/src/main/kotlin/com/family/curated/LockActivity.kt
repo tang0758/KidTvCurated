@@ -21,6 +21,8 @@ import com.family.curated.data.ArtImages
 import com.family.curated.data.CardMastery
 import com.family.curated.data.CardType
 import com.family.curated.data.Extras
+import com.family.curated.data.FamilyBoardMath
+import com.family.curated.data.FamilyBoardStore
 import com.family.curated.data.GateKeeper
 import com.family.curated.data.KioskKeys
 import com.family.curated.data.Learning
@@ -93,6 +95,16 @@ class LockActivity : AppCompatActivity() {
         TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
             b.tvCountdown, 26, 68, 2, TypedValue.COMPLEX_UNIT_SP
         )
+
+        // RQ-009：锁屏页家庭看板入口（点击或长按 OK 进入完整看板，按返回退回锁屏）
+        b.cardLockFamily.setOnClickListener {
+            if (Extras.feature("familyBoard")) openFamilyBoard()
+        }
+    }
+
+    private fun openFamilyBoard() {
+        stopCardAudio()
+        startActivity(Intent(this, FamilyBoardActivity::class.java))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -101,8 +113,13 @@ class LockActivity : AppCompatActivity() {
         render()
     }
 
+    private val familyBoardListener = FamilyBoardStore.Listener { _ ->
+        if (!isFinishing && !isDestroyed) renderFamilyCard()
+    }
+
     override fun onResume() {
         super.onResume()
+        FamilyBoardStore.register(familyBoardListener)
         ui.removeCallbacks(tick)
         paused = false
         leftSeconds = learning.intervalSeconds
@@ -113,6 +130,7 @@ class LockActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        FamilyBoardStore.unregister(familyBoardListener)
         ui.removeCallbacks(tick)
         swallowKeyUpCode = null
         swallowTouchUntilUp = false
@@ -227,6 +245,47 @@ class LockActivity : AppCompatActivity() {
             b.tvLockConfigVersion.visibility = View.VISIBLE
         } else {
             b.tvLockConfigVersion.visibility = View.GONE
+        }
+        renderFamilyCard()
+    }
+
+    private fun renderFamilyCard() {
+        if (!Extras.feature("familyBoard")) {
+            b.cardLockFamily.visibility = View.GONE
+            return
+        }
+        val snap = FamilyBoardStore.current()
+        val headline = FamilyBoardMath.headlineNotice(snap.notices, System.currentTimeMillis())
+        val pending = FamilyBoardMath.pendingTodos(snap.todos, 2)
+        val t1 = pending.getOrNull(0)
+        val t2 = pending.getOrNull(1)
+        b.cardLockFamily.visibility = View.VISIBLE
+        val hasDeck = learning.enabled && deck.isNotEmpty()
+        b.tvLockFamilyAction.text = getString(
+            if (hasDeck) R.string.lock_family_open_hint else R.string.lock_family_open_hint_direct
+        )
+        if (headline != null) {
+            b.tvLockFamilyNotice.text = headline.content
+            b.tvLockFamilyNotice.setTextColor(Color.parseColor("#E2E8F0"))
+            b.tvLockFamilyNotice.visibility = View.VISIBLE
+        } else if (t1 == null) {
+            b.tvLockFamilyNotice.text = getString(R.string.lock_family_empty_hint)
+            b.tvLockFamilyNotice.setTextColor(Color.parseColor("#94A3B8"))
+            b.tvLockFamilyNotice.visibility = View.VISIBLE
+        } else {
+            b.tvLockFamilyNotice.visibility = View.GONE
+        }
+        if (t1 != null) {
+            b.tvLockFamilyTodo1.text = getString(R.string.lock_family_todo_line, t1.title)
+            b.tvLockFamilyTodo1.visibility = View.VISIBLE
+        } else {
+            b.tvLockFamilyTodo1.visibility = View.GONE
+        }
+        if (t2 != null) {
+            b.tvLockFamilyTodo2.text = getString(R.string.lock_family_todo_line, t2.title)
+            b.tvLockFamilyTodo2.visibility = View.VISIBLE
+        } else {
+            b.tvLockFamilyTodo2.visibility = View.GONE
         }
     }
 
@@ -522,6 +581,11 @@ class LockActivity : AppCompatActivity() {
                 appendPinDigit(keyCode - KeyEvent.KEYCODE_0)
                 return true
             }
+            // OK 键支持短按朗读学习卡、长按直达家庭看板（无学习卡时短按也可直接进家庭看板）
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (event?.repeatCount == 0) event.startTracking()
+                return true
+            }
         }
         if (!learning.enabled || deck.isEmpty()) return super.onKeyDown(keyCode, event)
         when (keyCode) {
@@ -565,33 +629,6 @@ class LockActivity : AppCompatActivity() {
                 }
                 return true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                val c = deck.getOrNull(idx)
-                if (c != null) {
-                    val hasMain = !c.audio.isNullOrBlank()
-                    val hasStory = !c.storyAudio.isNullOrBlank()
-                    when {
-                        hasMain && hasStory -> {
-                            if (nextPlayStory) {
-                                nextPlayStory = false
-                                Toast.makeText(this, getString(R.string.lock_playing_story), Toast.LENGTH_SHORT).show()
-                                playCardAudio(c.storyAudio)
-                            } else {
-                                nextPlayStory = true
-                                Toast.makeText(this, getString(R.string.lock_playing_read), Toast.LENGTH_SHORT).show()
-                                playCardAudio(c.audio)
-                            }
-                        }
-                        hasMain -> playCardAudio(c.audio)
-                        hasStory -> {
-                            Toast.makeText(this, getString(R.string.lock_playing_story), Toast.LENGTH_SHORT).show()
-                            playCardAudio(c.storyAudio)
-                        }
-                        else -> Toast.makeText(this, getString(R.string.lock_no_audio), Toast.LENGTH_SHORT).show()
-                    }
-                }
-                return true
-            }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
             KeyEvent.KEYCODE_SPACE -> {
                 paused = !paused
@@ -605,6 +642,55 @@ class LockActivity : AppCompatActivity() {
             }
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent?): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
+            Extras.feature("familyBoard")
+        ) {
+            openFamilyBoard()
+            return true
+        }
+        return super.onKeyLongPress(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
+            event?.isTracking == true && !event.isCanceled
+        ) {
+            if (!learning.enabled || deck.isEmpty()) {
+                if (Extras.feature("familyBoard")) openFamilyBoard()
+            } else {
+                triggerCardAudio()
+            }
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun triggerCardAudio() {
+        val c = deck.getOrNull(idx) ?: return
+        val hasMain = !c.audio.isNullOrBlank()
+        val hasStory = !c.storyAudio.isNullOrBlank()
+        when {
+            hasMain && hasStory -> {
+                if (nextPlayStory) {
+                    nextPlayStory = false
+                    Toast.makeText(this, getString(R.string.lock_playing_story), Toast.LENGTH_SHORT).show()
+                    playCardAudio(c.storyAudio)
+                } else {
+                    nextPlayStory = true
+                    Toast.makeText(this, getString(R.string.lock_playing_read), Toast.LENGTH_SHORT).show()
+                    playCardAudio(c.audio)
+                }
+            }
+            hasMain -> playCardAudio(c.audio)
+            hasStory -> {
+                Toast.makeText(this, getString(R.string.lock_playing_story), Toast.LENGTH_SHORT).show()
+                playCardAudio(c.storyAudio)
+            }
+            else -> Toast.makeText(this, getString(R.string.lock_no_audio), Toast.LENGTH_SHORT).show()
+        }
     }
 
     private var cardAudioPlayer: MediaPlayer? = null

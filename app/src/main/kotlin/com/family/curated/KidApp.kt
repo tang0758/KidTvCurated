@@ -15,6 +15,7 @@ import com.family.curated.data.DailyLogStore
 import com.family.curated.data.Diag
 import com.family.curated.data.Extras
 import com.family.curated.data.ExtWatchTracker
+import com.family.curated.data.FamilyBoardStore
 import com.family.curated.data.GateKeeper
 import com.family.curated.data.PlaylistSync
 import com.family.curated.data.StateBackup
@@ -55,7 +56,7 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
                 val a = current
                 if (a is LockActivity) {
                     // 锁屏页自身每秒按 GateKeeper.status() 切换绿色（允许时段可按返回进片单）或红色（锁定/强制锁屏）
-                } else if (a != null && a !is SettingsActivity && !st.open &&
+                } else if (a != null && a !is SettingsActivity && a !is FamilyBoardActivity && !st.open &&
                     System.currentTimeMillis() - lastLockLaunch > 1500
                 ) {
                     // 「家长控制」页例外：家长多半正是在改时段/上限，
@@ -87,6 +88,7 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
                 // 息屏待机时不轮询读 NAS（让 NAS 硬盘可休眠）；只保留已有脏数据的收尾同步
                 if (interactive) {
                     PlaylistSync.tick(locked = (a is LockActivity))
+                    FamilyBoardStore.tick()
                     StateBackup.tick(allowIdleTimer = true)
                     DailyLogStore.tick()
                     Diag.tick()
@@ -232,6 +234,7 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
         Store.init(this)
         Extras.init(this)
         DailyLogStore.init(this)
+        FamilyBoardStore.init(this)
         ensureReceiversEnabled()
         // 诊断日志要在最早期就绪：崩溃兜底与后面的初始化都要用它（OPT-17）
         Diag.init(this)
