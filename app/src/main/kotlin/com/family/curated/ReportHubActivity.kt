@@ -51,6 +51,8 @@ class ReportHubActivity : AppCompatActivity() {
     private var dailyBadgeText = ""
     private var studyBadgeText = ""
     private var weekBadgeText = ""
+    private var lastWeakItems: List<StudyReportMath.WeakItem> = emptyList()
+    private var pausedOnce = false
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (KioskKeys.systemBlocked(keyCode)) return true
@@ -68,9 +70,64 @@ class ReportHubActivity : AppCompatActivity() {
         b.rvDays.layoutManager = LinearLayoutManager(this)
         setupTabs()
         setupDetailScroll()
+        setupReviewButtons()
         renderAll()
         selectTab(TAB_DAILY)
         b.tabDaily.post { b.tabDaily.requestFocus() }
+    }
+
+    private fun dailyReviewButtons(): List<TextView> =
+        listOf(b.btnReviewWords, b.btnReviewHanzi, b.btnReviewPoems)
+
+    private fun setupReviewButtons() {
+        val scrollStepPx = (220 * resources.displayMetrics.density).toInt().coerceAtLeast(180)
+        val detailBtns = dailyReviewButtons()
+        (detailBtns + b.btnReviewWeak).forEach { btn ->
+            btn.setOnFocusChangeListener { v, has ->
+                v.animate().scaleX(if (has) 1.035f else 1f).scaleY(if (has) 1.035f else 1f)
+                    .setDuration(100).start()
+                if (has && v != b.btnReviewWeak) {
+                    v.post {
+                        val card = v.parent as? View ?: v
+                        b.svDetail.smoothScrollTo(0, (card.top - 12).coerceAtLeast(0))
+                    }
+                }
+            }
+        }
+        detailBtns.forEachIndexed { idx, btn ->
+            btn.setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        focusSelectedDayRow()
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        val prevBtn = detailBtns.subList(0, idx).lastOrNull { it.visibility == View.VISIBLE }
+                        when {
+                            prevBtn != null -> prevBtn.requestFocus()
+                            b.svDetail.scrollY > 0 -> b.svDetail.smoothScrollBy(0, -scrollStepPx)
+                            else -> b.tabDaily.requestFocus()
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        val nextBtn = detailBtns.subList(idx + 1, detailBtns.size)
+                            .firstOrNull { it.visibility == View.VISIBLE }
+                        if (nextBtn != null) {
+                            nextBtn.requestFocus()
+                        } else {
+                            b.svDetail.smoothScrollBy(0, scrollStepPx)
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        b.btnReviewWeak.setOnClickListener {
+            WordCheckInActivity.launchWeakReview(this, lastWeakItems)
+        }
     }
 
     private fun setupDetailScroll() {
@@ -178,10 +235,25 @@ class ReportHubActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        pausedOnce = true
+    }
+
     override fun onResume() {
         super.onResume()
         renderAll()
         updateTabVisuals()
+        if (pausedOnce) {
+            pausedOnce = false
+            when (activeTab) {
+                TAB_DAILY -> b.rvDays.post { focusSelectedDayRow() }
+                TAB_STUDY -> b.btnReviewWeak.post {
+                    if (b.btnReviewWeak.visibility == View.VISIBLE) b.btnReviewWeak.requestFocus()
+                    else b.tabStudy.requestFocus()
+                }
+            }
+        }
     }
 
     private fun setupTabs() {
@@ -281,6 +353,9 @@ class ReportHubActivity : AppCompatActivity() {
             b.cardHanzi.visibility = View.GONE
             b.cardPoems.visibility = View.GONE
             b.cardCorner.visibility = View.GONE
+            b.btnReviewWords.visibility = View.GONE
+            b.btnReviewHanzi.visibility = View.GONE
+            b.btnReviewPoems.visibility = View.GONE
             updateDetailScrollHint()
             return
         }
@@ -303,32 +378,53 @@ class ReportHubActivity : AppCompatActivity() {
         }
 
         bindCardGroup(
+            dayKey = rec.day,
+            cardType = CardType.WORD,
             entries = rec.words,
             done = rec.wordDone,
+            reviewedIds = rec.reviewed,
             titleTv = b.tvWordTitle,
             knowTv = b.tvWordKnow,
             unknownTv = b.tvWordUnknown,
+            reviewBtn = b.btnReviewWords,
             doneTitleRes = R.string.daily_log_sec_word_done,
-            normalTitleRes = R.string.daily_log_sec_word
+            normalTitleRes = R.string.daily_log_sec_word,
+            reviewTitleRes = R.string.review_title_word,
+            reviewBtnRes = R.string.daily_log_btn_review_words,
+            reviewBtnDoneRes = R.string.daily_log_btn_review_words_done
         )
         bindCardGroup(
+            dayKey = rec.day,
+            cardType = CardType.TEXT,
             entries = rec.hanzi,
             done = rec.hanziDone,
+            reviewedIds = rec.reviewed,
             titleTv = b.tvHanziTitle,
             knowTv = b.tvHanziKnow,
             unknownTv = b.tvHanziUnknown,
+            reviewBtn = b.btnReviewHanzi,
             doneTitleRes = R.string.daily_log_sec_hanzi_done,
-            normalTitleRes = R.string.daily_log_sec_hanzi
+            normalTitleRes = R.string.daily_log_sec_hanzi,
+            reviewTitleRes = R.string.review_title_hanzi,
+            reviewBtnRes = R.string.daily_log_btn_review_hanzi,
+            reviewBtnDoneRes = R.string.daily_log_btn_review_hanzi_done
         )
 
         bindCardGroup(
+            dayKey = rec.day,
+            cardType = CardType.POEM,
             entries = rec.poems,
             done = rec.poemDone,
+            reviewedIds = rec.reviewed,
             titleTv = b.tvPoemLogTitle,
             knowTv = b.tvPoemLogKnow,
             unknownTv = b.tvPoemLogUnknown,
+            reviewBtn = b.btnReviewPoems,
             doneTitleRes = R.string.daily_log_sec_poem_done,
-            normalTitleRes = R.string.daily_log_sec_poem
+            normalTitleRes = R.string.daily_log_sec_poem,
+            reviewTitleRes = R.string.review_title_poem,
+            reviewBtnRes = R.string.daily_log_btn_review_poems,
+            reviewBtnDoneRes = R.string.daily_log_btn_review_poems_done
         )
 
         if (rec.arts.isNotEmpty()) {
@@ -340,13 +436,20 @@ class ReportHubActivity : AppCompatActivity() {
     }
 
     private fun bindCardGroup(
+        dayKey: String,
+        cardType: CardType,
         entries: List<DailyLogMath.CardEntry>,
         done: Boolean,
+        reviewedIds: Set<String>,
         titleTv: TextView,
         knowTv: TextView,
         unknownTv: TextView,
+        reviewBtn: TextView?,
         doneTitleRes: Int,
-        normalTitleRes: Int
+        normalTitleRes: Int,
+        reviewTitleRes: Int,
+        reviewBtnRes: Int,
+        reviewBtnDoneRes: Int
     ) {
         titleTv.text = getString(if (done) doneTitleRes else normalTitleRes, entries.size)
         val knowList = entries.filter {
@@ -364,6 +467,7 @@ class ReportHubActivity : AppCompatActivity() {
             knowTv.setTextColor(getColor(R.color.text_secondary))
             knowTv.text = getString(R.string.daily_log_none_item)
             unknownTv.visibility = View.GONE
+            reviewBtn?.visibility = View.GONE
             return
         }
 
@@ -380,10 +484,33 @@ class ReportHubActivity : AppCompatActivity() {
 
         if (unknownList.isNotEmpty()) {
             unknownTv.visibility = View.VISIBLE
-            val text = unknownList.joinToString(" · ") { it.title }
+            val text = unknownList.joinToString(" · ") { c ->
+                if (c.id in reviewedIds) getString(R.string.daily_log_item_reviewed, c.title)
+                else c.title
+            }
             unknownTv.text = getString(R.string.daily_log_unknown_row, unknownList.size, text)
+
+            if (reviewBtn != null && reviewBtnRes != 0) {
+                val allReviewed = unknownList.all { it.id in reviewedIds }
+                reviewBtn.visibility = View.VISIBLE
+                reviewBtn.text = getString(
+                    if (allReviewed) reviewBtnDoneRes else reviewBtnRes,
+                    unknownList.size
+                )
+                reviewBtn.setOnClickListener {
+                    WordCheckInActivity.launchReview(
+                        context = this,
+                        cardIds = unknownList.map { it.id },
+                        title = getString(reviewTitleRes),
+                        sourceDay = dayKey,
+                        fallbackTitles = unknownList.associate { it.id to it.title },
+                        fallbackType = cardType
+                    )
+                }
+            }
         } else {
             unknownTv.visibility = View.GONE
+            reviewBtn?.visibility = View.GONE
         }
     }
 
@@ -439,7 +566,14 @@ class ReportHubActivity : AppCompatActivity() {
         bindStat(CardType.POEM, b.tvPoemStat, b.pbPoem, b.tvPoemSub)
         bindStat(CardType.ART, b.tvArtStat, b.pbArt, b.tvArtSub)
 
+        lastWeakItems = report.weakItems
         b.tvWeakTitle.text = getString(R.string.study_weak_title_count, report.weakItems.size)
+        if (report.weakItems.isEmpty()) {
+            b.btnReviewWeak.visibility = View.GONE
+        } else {
+            b.btnReviewWeak.visibility = View.VISIBLE
+            b.btnReviewWeak.text = getString(R.string.study_btn_review_weak, report.weakItems.size)
+        }
         b.tvWeakList.text = if (report.weakItems.isEmpty()) {
             getString(R.string.study_weak_empty)
         } else {
@@ -584,6 +718,19 @@ class ReportHubActivity : AppCompatActivity() {
             holder.root.isSelected = position == selectedDayIdx
             holder.root.nextFocusUpId = if (position == 0) R.id.tabDaily else View.NO_ID
             holder.root.nextFocusRightId = R.id.svDetail
+            holder.root.setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && event?.action == KeyEvent.ACTION_DOWN) {
+                    val firstBtn = dailyReviewButtons().firstOrNull { it.visibility == View.VISIBLE }
+                    if (firstBtn != null) {
+                        firstBtn.requestFocus()
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
             holder.root.setOnClickListener {
                 val p = holder.bindingAdapterPosition
                 if (p in items.indices) onSelect(p)

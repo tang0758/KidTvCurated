@@ -2,6 +2,7 @@ package com.family.curated
 
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import com.family.curated.data.CardType
 import com.family.curated.data.ClockGuard
@@ -24,6 +25,7 @@ class StudyReportActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityStudyReportBinding
     private val dateFmt = SimpleDateFormat("MM-dd", Locale.CHINA)
+    private var lastWeakItems: List<StudyReportMath.WeakItem> = emptyList()
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (KioskKeys.systemBlocked(keyCode)) return true
@@ -36,6 +38,13 @@ class StudyReportActivity : AppCompatActivity() {
         Extras.init(this)
         b = ActivityStudyReportBinding.inflate(layoutInflater)
         setContentView(b.root)
+        b.btnReviewWeak.setOnFocusChangeListener { v, has ->
+            v.animate().scaleX(if (has) 1.035f else 1f).scaleY(if (has) 1.035f else 1f)
+                .setDuration(100).start()
+        }
+        b.btnReviewWeak.setOnClickListener {
+            WordCheckInActivity.launchWeakReview(this, lastWeakItems)
+        }
         render()
     }
 
@@ -85,7 +94,17 @@ class StudyReportActivity : AppCompatActivity() {
         bindStat(CardType.POEM, b.tvPoemStat, b.pbPoem, b.tvPoemSub)
         bindStat(CardType.ART, b.tvArtStat, b.pbArt, b.tvArtSub)
 
+        lastWeakItems = report.weakItems
         b.tvWeakTitle.text = getString(R.string.study_weak_title_count, report.weakItems.size)
+        if (report.weakItems.isEmpty()) {
+            b.btnReviewWeak.visibility = View.GONE
+            b.tvStudyFooter.setText(R.string.study_report_footer)
+        } else {
+            b.btnReviewWeak.visibility = View.VISIBLE
+            b.btnReviewWeak.text = getString(R.string.study_btn_review_weak, report.weakItems.size)
+            b.tvStudyFooter.setText(R.string.study_report_footer_with_review)
+            b.btnReviewWeak.post { b.btnReviewWeak.requestFocus() }
+        }
         b.tvWeakList.text = if (report.weakItems.isEmpty()) {
             getString(R.string.study_weak_empty)
         } else {

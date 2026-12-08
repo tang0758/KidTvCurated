@@ -98,4 +98,27 @@ class DailyLogMathTest {
         // 本地最新结果优先覆盖远端同 id 卡片
         assertEquals(DailyLogMath.OUTCOME_KNOW, d26.words.first { it.id == "w1" }.outcome)
     }
+
+    @Test
+    fun `merge unions reviewed card ids without altering original unknown outcomes`() {
+        val local = mapOf(
+            "2026-12-06" to DailyLogMath.DayRecord(
+                day = "2026-12-06",
+                words = listOf(DailyLogMath.CardEntry("word_apple", "apple", DailyLogMath.OUTCOME_UNKNOWN)),
+                reviewed = setOf("word_apple")
+            )
+        )
+        val remote = mapOf(
+            "2026-12-06" to DailyLogMath.DayRecord(
+                day = "2026-12-06",
+                words = listOf(DailyLogMath.CardEntry("word_apple", "apple", DailyLogMath.OUTCOME_UNKNOWN)),
+                hanzi = listOf(DailyLogMath.CardEntry("text_ku", "哭", DailyLogMath.OUTCOME_UNKNOWN)),
+                reviewed = setOf("text_ku")
+            )
+        )
+        val merged = DailyLogMath.merge(local, remote)
+        val rec = merged["2026-12-06"]!!
+        assertEquals(DailyLogMath.OUTCOME_UNKNOWN, rec.words.first().outcome)
+        assertEquals(setOf("word_apple", "text_ku"), rec.reviewed)
+    }
 }

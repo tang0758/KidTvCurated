@@ -196,4 +196,52 @@ class WordCheckInMathTest {
         )
         assertEquals(listOf("poem_cx"), day3.map { it.id })
     }
+
+    @Test
+    fun `nextReviewMemory updates gently without graduating and schedules next-day check`() {
+        val today = "2026-12-07"
+        val r0 = WordCheckInMath.nextReviewMemory(0, today)
+        assertEquals(1, r0.nextStage)
+        assertEquals(20261208L, r0.nextDueDayNum)
+        assertEquals(CardMastery.UNMARKED, r0.nextMastery)
+
+        // 即使原本已在 stage 3（距毕业一步之遥），巩固过关也绝不直接毕业
+        val r3 = WordCheckInMath.nextReviewMemory(3, today)
+        assertEquals(WordCheckInMath.GRADUATE_STAGE - 1, r3.nextStage)
+        assertEquals(20261208L, r3.nextDueDayNum)
+        assertEquals(CardMastery.UNMARKED, r3.nextMastery)
+    }
+
+    @Test
+    fun `review queue requeues practice-again cards to tail until all recognized`() {
+        var st = WordCheckInMath.initReviewQueue(listOf("w1", "w2", "w1", "w3"))
+        assertEquals(listOf("w1", "w2", "w3"), st.remainingIds)
+        assertEquals(3, st.totalCount)
+        assertEquals("w1", st.currentId)
+        assertFalse(st.isFinished)
+
+        // w1 点「再练一遍」-> 排回队尾
+        st = WordCheckInMath.stepReviewQueue(st, recognized = false)
+        assertEquals(listOf("w2", "w3", "w1"), st.remainingIds)
+        assertEquals(0, st.passedCount)
+        assertEquals(1, st.retryCounts["w1"])
+
+        // w2、w3 点「这次认识了」
+        st = WordCheckInMath.stepReviewQueue(st, recognized = true)
+        st = WordCheckInMath.stepReviewQueue(st, recognized = true)
+        assertEquals(listOf("w1"), st.remainingIds)
+        assertEquals(2, st.passedCount)
+        assertEquals(1, st.currentRetryCount)
+
+        // 单卡点「再练一遍」仍留队列等待，直到「这次认识了」
+        st = WordCheckInMath.stepReviewQueue(st, recognized = false)
+        assertEquals(listOf("w1"), st.remainingIds)
+        assertEquals(2, st.retryCounts["w1"])
+        assertFalse(st.isFinished)
+
+        st = WordCheckInMath.stepReviewQueue(st, recognized = true)
+        assertTrue(st.isFinished)
+        assertEquals(3, st.passedCount)
+        assertEquals(setOf("w1", "w2", "w3"), st.passedIds)
+    }
 }

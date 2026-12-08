@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.family.curated.data.CardType
 import com.family.curated.data.DailyLogMath
 import com.family.curated.data.DailyLogStore
 import com.family.curated.data.Extras
@@ -41,7 +42,38 @@ class DailyLogActivity : AppCompatActivity() {
         b = ActivityDailyLogBinding.inflate(layoutInflater)
         setContentView(b.root)
         b.rvDays.layoutManager = LinearLayoutManager(this)
+        setupReviewButtons()
         render()
+    }
+
+    private fun setupReviewButtons() {
+        listOf(b.btnReviewWords, b.btnReviewHanzi).forEach { btn ->
+            btn.setOnFocusChangeListener { v, has ->
+                v.animate().scaleX(if (has) 1.035f else 1f).scaleY(if (has) 1.035f else 1f)
+                    .setDuration(100).start()
+                if (has) {
+                    v.post {
+                        val card = v.parent as? View ?: v
+                        b.svDetail.smoothScrollTo(0, (card.top - 16).coerceAtLeast(0))
+                    }
+                }
+            }
+            btn.setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && event?.action == KeyEvent.ACTION_DOWN) {
+                    focusSelectedDayRow()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    private fun focusSelectedDayRow() {
+        b.rvDays.scrollToPosition(selectedIndex)
+        b.rvDays.post {
+            b.rvDays.findViewHolderForAdapterPosition(selectedIndex)?.itemView?.requestFocus()
+        }
     }
 
     override fun onResume() {
@@ -75,9 +107,7 @@ class DailyLogActivity : AppCompatActivity() {
         b.rvDays.adapter = ad
         if (days.isNotEmpty()) {
             renderDetail(days[selectedIndex])
-            b.rvDays.post {
-                b.rvDays.findViewHolderForAdapterPosition(selectedIndex)?.itemView?.requestFocus()
-            }
+            focusSelectedDayRow()
         }
     }
 
@@ -122,24 +152,38 @@ class DailyLogActivity : AppCompatActivity() {
 
         // 英语打卡
         bindCardGroup(
+            dayKey = rec.day,
+            cardType = CardType.WORD,
             entries = rec.words,
             done = rec.wordDone,
+            reviewedIds = rec.reviewed,
             titleTv = b.tvWordTitle,
             knowTv = b.tvWordKnow,
             unknownTv = b.tvWordUnknown,
+            reviewBtn = b.btnReviewWords,
             doneTitleRes = R.string.daily_log_sec_word_done,
-            normalTitleRes = R.string.daily_log_sec_word
+            normalTitleRes = R.string.daily_log_sec_word,
+            reviewTitleRes = R.string.review_title_word,
+            reviewBtnRes = R.string.daily_log_btn_review_words,
+            reviewBtnDoneRes = R.string.daily_log_btn_review_words_done
         )
 
         // 汉字打卡
         bindCardGroup(
+            dayKey = rec.day,
+            cardType = CardType.TEXT,
             entries = rec.hanzi,
             done = rec.hanziDone,
+            reviewedIds = rec.reviewed,
             titleTv = b.tvHanziTitle,
             knowTv = b.tvHanziKnow,
             unknownTv = b.tvHanziUnknown,
+            reviewBtn = b.btnReviewHanzi,
             doneTitleRes = R.string.daily_log_sec_hanzi_done,
-            normalTitleRes = R.string.daily_log_sec_hanzi
+            normalTitleRes = R.string.daily_log_sec_hanzi,
+            reviewTitleRes = R.string.review_title_hanzi,
+            reviewBtnRes = R.string.daily_log_btn_review_hanzi,
+            reviewBtnDoneRes = R.string.daily_log_btn_review_hanzi_done
         )
 
         // 锁屏学习角（唐诗 + 名画）
@@ -162,13 +206,20 @@ class DailyLogActivity : AppCompatActivity() {
     }
 
     private fun bindCardGroup(
+        dayKey: String,
+        cardType: CardType,
         entries: List<DailyLogMath.CardEntry>,
         done: Boolean,
+        reviewedIds: Set<String>,
         titleTv: TextView,
         knowTv: TextView,
         unknownTv: TextView,
+        reviewBtn: TextView,
         doneTitleRes: Int,
-        normalTitleRes: Int
+        normalTitleRes: Int,
+        reviewTitleRes: Int,
+        reviewBtnRes: Int,
+        reviewBtnDoneRes: Int
     ) {
         titleTv.text = getString(if (done) doneTitleRes else normalTitleRes, entries.size)
         val knowList = entries.filter {
@@ -181,6 +232,7 @@ class DailyLogActivity : AppCompatActivity() {
             knowTv.setTextColor(getColor(R.color.text_secondary))
             knowTv.text = getString(R.string.daily_log_none_item)
             unknownTv.visibility = View.GONE
+            reviewBtn.visibility = View.GONE
             return
         }
 
@@ -197,10 +249,28 @@ class DailyLogActivity : AppCompatActivity() {
 
         if (unknownList.isNotEmpty()) {
             unknownTv.visibility = View.VISIBLE
-            val text = unknownList.joinToString(" · ") { it.title }
+            val text = unknownList.joinToString(" · ") { c ->
+                if (c.id in reviewedIds) getString(R.string.daily_log_item_reviewed, c.title)
+                else c.title
+            }
             unknownTv.text = getString(R.string.daily_log_unknown_row, unknownList.size, text)
+
+            val allReviewed = unknownList.all { it.id in reviewedIds }
+            reviewBtn.visibility = View.VISIBLE
+            reviewBtn.text = getString(if (allReviewed) reviewBtnDoneRes else reviewBtnRes, unknownList.size)
+            reviewBtn.setOnClickListener {
+                WordCheckInActivity.launchReview(
+                    context = this,
+                    cardIds = unknownList.map { it.id },
+                    title = getString(reviewTitleRes),
+                    sourceDay = dayKey,
+                    fallbackTitles = unknownList.associate { it.id to it.title },
+                    fallbackType = cardType
+                )
+            }
         } else {
             unknownTv.visibility = View.GONE
+            reviewBtn.visibility = View.GONE
         }
     }
 
@@ -270,6 +340,23 @@ class DailyLogActivity : AppCompatActivity() {
                 if (has) {
                     val p = holder.bindingAdapterPosition
                     if (p in items.indices) onSelect(p)
+                }
+            }
+            holder.root.setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && event?.action == KeyEvent.ACTION_DOWN) {
+                    when {
+                        b.btnReviewWords.visibility == View.VISIBLE -> {
+                            b.btnReviewWords.requestFocus()
+                            true
+                        }
+                        b.btnReviewHanzi.visibility == View.VISIBLE -> {
+                            b.btnReviewHanzi.requestFocus()
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    false
                 }
             }
         }

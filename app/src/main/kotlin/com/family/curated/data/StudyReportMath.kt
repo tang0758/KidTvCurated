@@ -124,4 +124,39 @@ object StudyReportMath {
             recentMastered = sortedRecent
         )
     }
+
+    private val REVIEW_TYPE_ORDER = listOf(
+        CardType.WORD,
+        CardType.TEXT,
+        CardType.POEM,
+        CardType.ART
+    )
+
+    /**
+     * 按题型分组挑选薄弱项巩固队列（先英语、再汉字、再唐诗与名画；同类型内保持薄弱优先级）。
+     * [filterType] 为 null 时合并全部类型并按类分组连续出题，避免英文/中文播音频繁切换。
+     */
+    fun groupWeakCardsForReview(
+        weakItems: List<WeakItem>,
+        filterType: CardType? = null
+    ): List<LearningCard> {
+        if (weakItems.isEmpty()) return emptyList()
+        if (filterType != null) {
+            return weakItems.asSequence()
+                .filter { it.card.type == filterType }
+                .map { it.card }
+                .distinctBy { LearningMath.cardId(it) }
+                .toList()
+        }
+        val byType = weakItems.groupBy { it.card.type }
+        val out = ArrayList<LearningCard>(weakItems.size)
+        val seen = HashSet<String>()
+        for (t in REVIEW_TYPE_ORDER) {
+            for (w in byType[t].orEmpty()) {
+                val cid = LearningMath.cardId(w.card)
+                if (seen.add(cid)) out.add(w.card)
+            }
+        }
+        return out
+    }
 }

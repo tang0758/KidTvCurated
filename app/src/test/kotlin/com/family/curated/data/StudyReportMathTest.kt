@@ -63,4 +63,21 @@ class StudyReportMathTest {
         // 近 7 天新掌握：text_ku 最新排第一，word_apple 排第二，poem_jueju 超过 7 天被过滤
         assertEquals(listOf("text_ku", "word_apple"), report.recentMastered.map { it.card.id })
     }
+
+    @Test
+    fun `groupWeakCardsForReview 按题型分组连续出题并支持单类筛选`() {
+        val items = listOf(
+            StudyReportMath.WeakItem(LearningCard(CardType.TEXT, "天", id = "t1"), isMarkedLearning = true, stage = 0),
+            StudyReportMath.WeakItem(LearningCard(CardType.WORD, "apple", id = "w1"), isMarkedLearning = true, stage = 0),
+            StudyReportMath.WeakItem(LearningCard(CardType.POEM, "春晓", id = "p1"), isMarkedLearning = true, stage = 0),
+            StudyReportMath.WeakItem(LearningCard(CardType.WORD, "banana", id = "w2"), isMarkedLearning = false, stage = 1),
+            StudyReportMath.WeakItem(LearningCard(CardType.TEXT, "地", id = "t2"), isMarkedLearning = false, stage = 1)
+        )
+
+        val groupedAll = StudyReportMath.groupWeakCardsForReview(items)
+        assertEquals(listOf("w1", "w2", "t1", "t2", "p1"), groupedAll.map { it.id })
+
+        val onlyWords = StudyReportMath.groupWeakCardsForReview(items, CardType.WORD)
+        assertEquals(listOf("w1", "w2"), onlyWords.map { it.id })
+    }
 }

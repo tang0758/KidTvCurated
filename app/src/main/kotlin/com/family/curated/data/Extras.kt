@@ -547,6 +547,26 @@ object Extras {
         return next
     }
 
+    /**
+     * 巩固模式（RQ-011）点「这次认识了」的温和记忆更新：
+     * 不直接毕业，解除 LEARNING 重点标记，并在次日抽检 1 次确认长期记忆。
+     */
+    fun recordWordReviewMemory(
+        cardId: String,
+        dayKey: String = day()
+    ): WordCheckInMath.TransitionResult {
+        val cur = wordMemory(cardId)
+        val next = WordCheckInMath.nextReviewMemory(cur.stage, dayKey)
+        val now = ClockGuard.now()
+        p().edit()
+            .putLong("lstage_$cardId", next.nextStage.toLong())
+            .putLong("ldue_$cardId", next.nextDueDayNum)
+            .putLong("ltag_$cardId", next.nextMastery.value.toLong())
+            .putLong("ltag_ts_$cardId", now)
+            .apply()
+        return next
+    }
+
     /** 回退改判时恢复该词作答前的记忆快照 */
     fun restoreWordMemory(cardId: String, prev: WordCheckInMath.MemoryState) {
         val now = ClockGuard.now()

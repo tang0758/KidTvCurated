@@ -63,6 +63,71 @@ object WordCheckInMath {
     }
 
     /**
+     * 巩固模式（RQ-011）点「这次认识了」的温和记忆更新：
+     *  - 不直接毕业（阶段最高升至 [GRADUATE_STAGE] - 1），防短期记忆误毕业；
+     *  - 清除 LEARNING 重点标记（转为 UNMARKED），并将下次到期日设为次日（+1 天）抽检确认长期记忆。
+     */
+    fun nextReviewMemory(curStage: Int, todayDay: String): TransitionResult {
+        val s = curStage.coerceIn(0, GRADUATE_STAGE - 1)
+        val ns = (s + 1).coerceIn(1, GRADUATE_STAGE - 1)
+        return TransitionResult(
+            nextStage = ns,
+            nextDueDayNum = dayToNum(addDays(todayDay, 1)),
+            nextMastery = CardMastery.UNMARKED
+        )
+    }
+
+    /** 巩固模式错题循环队列状态（纯计算，便于 JVM 单测） */
+    data class ReviewQueueState(
+        val remainingIds: List<String>,
+        val passedIds: Set<String> = emptySet(),
+        val retryCounts: Map<String, Int> = emptyMap(),
+        val totalCount: Int = remainingIds.size
+    ) {
+        val currentId: String? get() = remainingIds.firstOrNull()
+        val isFinished: Boolean get() = remainingIds.isEmpty()
+        val passedCount: Int get() = passedIds.size
+        val currentRetryCount: Int get() = currentId?.let { retryCounts[it] ?: 0 } ?: 0
+    }
+
+    fun initReviewQueue(cardIds: List<String>): ReviewQueueState {
+        val dedup = cardIds.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+        return ReviewQueueState(
+            remainingIds = dedup,
+            passedIds = emptySet(),
+            retryCounts = emptyMap(),
+            totalCount = dedup.size
+        )
+    }
+
+    /**
+     * 巩固模式单步推进：
+     *  - [recognized] = true（「这次认识了」）：移除队首并计入已过关；
+     *  - [recognized] = false（「再练一遍」）：把当前卡移至队尾继续抽考，累计重练次数。
+     */
+    fun stepReviewQueue(state: ReviewQueueState, recognized: Boolean): ReviewQueueState {
+        val cur = state.remainingIds.firstOrNull() ?: return state
+        val rest = state.remainingIds.drop(1)
+        return if (recognized) {
+            ReviewQueueState(
+                remainingIds = rest,
+                passedIds = state.passedIds + cur,
+                retryCounts = state.retryCounts,
+                totalCount = state.totalCount
+            )
+        } else {
+            val nextRetries = HashMap(state.retryCounts)
+            nextRetries[cur] = (nextRetries[cur] ?: 0) + 1
+            ReviewQueueState(
+                remainingIds = rest + cur,
+                passedIds = state.passedIds,
+                retryCounts = nextRetries,
+                totalCount = state.totalCount
+            )
+        }
+    }
+
+    /**
      * 按改良艾宾浩斯遗忘曲线挑选当日打卡单词：
      *  1. 💔 不认识 / Stage 0 且已到期（或曾标记 LEARNING）最优先复习
      *  2. 💗 认识阶梯 1..3 已到期词（dueDayNum <= todayDayNum），复习总名额最多占 40%（10 词时最多 4 个，至少留 6 个给新词）

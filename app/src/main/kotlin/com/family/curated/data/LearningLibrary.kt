@@ -79,4 +79,26 @@ object LearningLibrary {
         val customPoems = learning.custom.filter { it.type == CardType.POEM }
         return if (customPoems.isNotEmpty()) customPoems else poems
     }
+
+    /**
+     * 汇总所有可用学习卡片索引（在线/自定义优先，兼顾内置词库兜底），供巩固模式按 ID 还原完整卡片。
+     */
+    fun buildCardLookup(learning: Learning, onlineJsonText: String?): Map<String, LearningCard> {
+        val map = LinkedHashMap<String, LearningCard>()
+        fun putAll(list: List<LearningCard>) {
+            for (c in list) {
+                val id = LearningMath.cardId(c)
+                if (id !in map) map[id] = c
+            }
+        }
+        putAll(loadOnlineWords(onlineJsonText).first)
+        putAll(words)
+        putAll(loadHanziCards(learning))
+        putAll(texts)
+        putAll(loadPoemCards(learning))
+        putAll(poems)
+        putAll(learning.custom.filter { it.type == CardType.ART })
+        putAll(arts)
+        return map
+    }
 }

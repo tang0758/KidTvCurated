@@ -227,9 +227,11 @@ object DailyLogStore {
     ) {
         val outcome = DailyLogMath.outcomeFromAction(action)
         mutateDay(dayKey, urgent = false) { cur ->
+            val nextReviewed = if (action == WordCheckInMath.Action.UNKNOWN) cur.reviewed - cardId else cur.reviewed
             cur.copy(
                 words = DailyLogMath.upsertCard(cur.words, DailyLogMath.CardEntry(cardId, title, outcome)),
-                watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
+                watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey)),
+                reviewed = nextReviewed
             )
         }
     }
@@ -251,9 +253,11 @@ object DailyLogStore {
     ) {
         val outcome = DailyLogMath.outcomeFromAction(action)
         mutateDay(dayKey, urgent = false) { cur ->
+            val nextReviewed = if (action == WordCheckInMath.Action.UNKNOWN) cur.reviewed - cardId else cur.reviewed
             cur.copy(
                 hanzi = DailyLogMath.upsertCard(cur.hanzi, DailyLogMath.CardEntry(cardId, title, outcome)),
-                watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
+                watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey)),
+                reviewed = nextReviewed
             )
         }
     }
@@ -275,11 +279,43 @@ object DailyLogStore {
     ) {
         val outcome = DailyLogMath.outcomeFromAction(action)
         mutateDay(dayKey, urgent = false) { cur ->
+            val nextReviewed = if (action == WordCheckInMath.Action.UNKNOWN) cur.reviewed - cardId else cur.reviewed
             cur.copy(
                 poems = DailyLogMath.upsertCard(cur.poems, DailyLogMath.CardEntry(cardId, title, outcome)),
-                watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
+                watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey)),
+                reviewed = nextReviewed
             )
         }
+    }
+
+    /** 巩固模式标记某天该生词/字「✓ 已巩固」，严守不篡改原始作答记录 */
+    fun markCardReviewed(dayKey: String, cardId: String) {
+        if (!StateMerge.isDayKey(dayKey) || cardId.isBlank()) return
+        mutateDay(dayKey, urgent = false) { cur ->
+            if (cardId in cur.reviewed) cur else cur.copy(reviewed = cur.reviewed + cardId)
+        }
+    }
+
+    /** 从学情总览巩固过关后，同步标亮所有仍处于「不认识」记录的对应日期 */
+    fun markWeakCardReviewed(cardId: String) {
+        if (cardId.isBlank()) return
+        var changed = false
+        synchronized(lock) {
+            for ((d, cur) in cache) {
+                if (cardId in cur.reviewed) continue
+                val hasUnknown = cur.words.any { it.id == cardId && it.outcome == DailyLogMath.OUTCOME_UNKNOWN } ||
+                    cur.hanzi.any { it.id == cardId && it.outcome == DailyLogMath.OUTCOME_UNKNOWN } ||
+                    cur.poems.any {
+                        it.id == cardId && (it.outcome == DailyLogMath.OUTCOME_UNKNOWN || it.outcome == DailyLogMath.OUTCOME_LEARNING)
+                    }
+                if (hasUnknown) {
+                    cache[d] = cur.copy(reviewed = cur.reviewed + cardId)
+                    changed = true
+                }
+            }
+            if (changed) saveLocalLocked()
+        }
+        if (changed) markDirty(urgent = false)
     }
 
     fun recordPoemDone(dayKey: String) {
@@ -325,14 +361,17 @@ object DailyLogStore {
         }
         mutateDay(dayKey, urgent = false) { cur ->
             val entry = DailyLogMath.CardEntry(cardId, title, outcome)
+            val nextReviewed = if (mastery == CardMastery.LEARNING) cur.reviewed - cardId else cur.reviewed
             when (type) {
                 CardType.POEM -> cur.copy(
                     poems = DailyLogMath.upsertCard(cur.poems, entry),
-                    watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
+                    watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey)),
+                    reviewed = nextReviewed
                 )
                 CardType.ART -> cur.copy(
                     arts = DailyLogMath.upsertCard(cur.arts, entry),
-                    watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
+                    watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey)),
+                    reviewed = nextReviewed
                 )
                 else -> cur
             }
@@ -502,6 +541,9 @@ object DailyLogStore {
             obj.put("videoDone", rec.videoDone)
             obj.put("poemDone", rec.poemDone)
             obj.put("watchMs", rec.watchMs)
+            if (rec.reviewed.isNotEmpty()) {
+                obj.put("reviewed", JSONArray(rec.reviewed.toList()))
+            }
             daysObj.put(d, obj)
         }
         return daysObj
@@ -544,10 +586,21 @@ object DailyLogStore {
                 hanziDone = obj.optBoolean("hanziDone", false),
                 videoDone = obj.optBoolean("videoDone", false),
                 poemDone = obj.optBoolean("poemDone", false),
-                watchMs = obj.optLong("watchMs", 0L).coerceAtLeast(0L)
+                watchMs = obj.optLong("watchMs", 0L).coerceAtLeast(0L),
+                reviewed = decodeStringSet(obj.optJSONArray("reviewed"))
             )
         }
         return DailyLogMath.prune(out, DailyLogMath.MAX_DAYS)
+    }
+
+    private fun decodeStringSet(arr: JSONArray?): Set<String> {
+        if (arr == null || arr.length() == 0) return emptySet()
+        val out = LinkedHashSet<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val id = arr.optString(i, "").trim()
+            if (id.isNotEmpty()) out.add(id)
+        }
+        return out
     }
 
     private fun decodeCards(arr: JSONArray?): List<DailyLogMath.CardEntry> {

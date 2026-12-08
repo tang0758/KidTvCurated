@@ -48,7 +48,8 @@ object DailyLogMath {
         val hanziDone: Boolean = false,
         val videoDone: Boolean = false,
         val poemDone: Boolean = false,
-        val watchMs: Long = 0L
+        val watchMs: Long = 0L,
+        val reviewed: Set<String> = emptySet()
     ) {
         val hasStudyActivity: Boolean
             get() = words.isNotEmpty() || hanzi.isNotEmpty() || videos.isNotEmpty() ||
@@ -146,7 +147,8 @@ object DailyLogMath {
             hanziDone = local.hanziDone || remote.hanziDone,
             videoDone = local.videoDone || remote.videoDone,
             poemDone = local.poemDone || remote.poemDone,
-            watchMs = maxOf(local.watchMs, remote.watchMs)
+            watchMs = maxOf(local.watchMs, remote.watchMs),
+            reviewed = local.reviewed + remote.reviewed
         )
     }
 

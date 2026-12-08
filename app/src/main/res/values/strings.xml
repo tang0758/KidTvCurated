@@ -492,4 +492,40 @@
     <string name="player_resize_zoom">画面 铺满</string>
     <string name="player_hint_idle">按「下」调整倍速 / 画面</string>
     <string name="player_hint_options">左右选按钮 · 确认切换 · 上/返回退出</string>
+
+    <!-- ==================== RQ-011 生词 / 汉字巩固模式 ==================== -->
+    <string name="review_title_default">薄弱项巩固</string>
+    <string name="review_title_word">生词巩固</string>
+    <string name="review_title_hanzi">汉字巩固</string>
+    <string name="review_title_poem">古诗巩固</string>
+    <string name="review_title_with_day">%1$s · %2$s</string>
+    <string name="review_progress">已过关 %1$d / %2$d</string>
+    <string name="review_stage_retry">🔁 再练第 %1$d 遍</string>
+    <string name="review_stage_learning">💔 重点巩固</string>
+    <string name="review_stage_due">🔄 到期巩固 (%1$d/4)</string>
+    <string name="review_stage_default">📝 巩固练习</string>
+    <string name="review_btn_know">💗 这次认识了</string>
+    <string name="review_btn_again">🔁 再练一遍</string>
+    <string name="review_hint_keys">点「这次认识了」过关（明日再抽检确认）· 点「再练一遍」排回队尾继续练 · 按返回可随时退出</string>
+    <string name="review_requeued_toast">「%1$s」已排到队尾，稍后再考一遍</string>
+    <string name="review_single_retry_toast">再跟着读两遍，记住了点「这次认识了」</string>
+    <string name="review_empty_toast">暂无需要巩固的卡片</string>
+    <string name="review_no_image">这张卡片暂无配图</string>
+    <string name="review_summary_title">🎉 本轮巩固全部过关！</string>
+    <string name="review_summary_stats">本轮共巩固 %1$d 项 · 其中再练巩固 %2$d 项</string>
+    <string name="review_summary_next_hint">已温柔巩固，明日每日打卡将再抽检 1 次确认记住</string>
+    <string name="review_summary_back">返回继续 ›</string>
+    <string name="daily_log_item_reviewed">%1$s（✓已巩固）</string>
+    <string name="daily_log_btn_review_words">💪 巩固不认识（%1$d 词）</string>
+    <string name="daily_log_btn_review_words_done">✓ 已巩固 · 再练（%1$d 词）</string>
+    <string name="daily_log_btn_review_hanzi">💪 巩固不认识（%1$d 字）</string>
+    <string name="daily_log_btn_review_hanzi_done">✓ 已巩固 · 再练（%1$d 字）</string>
+    <string name="daily_log_btn_review_poems">💪 巩固不认识（%1$d 首）</string>
+    <string name="daily_log_btn_review_poems_done">✓ 已巩固 · 再练（%1$d 首）</string>
+    <string name="study_btn_review_weak">💪 一键巩固（%1$d）</string>
+    <string name="study_review_dialog_title">选择要巩固的薄弱项</string>
+    <string name="study_review_dialog_cancel">取消</string>
+    <string name="study_review_opt_all">全部按组巩固（共 %1$d 项）</string>
+    <string name="study_review_opt_type">仅巩固%1$s（%2$d 项）</string>
+    <string name="study_report_footer_with_review">按「OK」可一键巩固薄弱词 · 按「返回」回家长控制 · 8765 网页端可导出明细</string>
 </resources>

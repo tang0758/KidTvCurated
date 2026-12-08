@@ -62,6 +62,7 @@
                 android:focusable="true"
                 android:nextFocusLeft="@id/tabDaily"
                 android:nextFocusRight="@id/tabWeek"
+                android:nextFocusDown="@+id/btnReviewWeak"
                 android:paddingStart="18dp"
                 android:paddingEnd="18dp"
                 android:paddingTop="7dp"
@@ -135,7 +136,9 @@
                 android:layout_marginStart="20dp"
                 android:background="@drawable/detail_scroll_bg"
                 android:clickable="true"
-                android:descendantFocusability="blocksDescendants"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:descendantFocusability="afterDescendants"
                 android:fadeScrollbars="false"
                 android:fillViewport="true"
                 android:focusable="true"
@@ -146,6 +149,8 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
                     android:orientation="vertical"
                     android:paddingBottom="10dp">
 
@@ -240,6 +245,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="9dp"
                         android:background="@drawable/card_bg"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
                         android:orientation="vertical"
                         android:padding="13dp">
 
@@ -268,6 +275,25 @@
                             android:lineSpacingExtra="3dp"
                             android:textColor="#F87171"
                             android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/btnReviewWords"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:background="@drawable/pill_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:focusableInTouchMode="true"
+                            android:gravity="center"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp"
+                            android:paddingTop="7dp"
+                            android:paddingBottom="7dp"
+                            android:textColor="@color/accent"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -276,6 +302,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="9dp"
                         android:background="@drawable/card_bg"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
                         android:orientation="vertical"
                         android:padding="13dp">
 
@@ -304,6 +332,25 @@
                             android:lineSpacingExtra="3dp"
                             android:textColor="#F87171"
                             android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/btnReviewHanzi"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:background="@drawable/pill_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:focusableInTouchMode="true"
+                            android:gravity="center"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp"
+                            android:paddingTop="7dp"
+                            android:paddingBottom="7dp"
+                            android:textColor="@color/accent"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -312,6 +359,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="9dp"
                         android:background="@drawable/card_bg"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
                         android:orientation="vertical"
                         android:padding="13dp">
 
@@ -340,6 +389,25 @@
                             android:lineSpacingExtra="3dp"
                             android:textColor="#F87171"
                             android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/btnReviewPoems"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:background="@drawable/pill_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:focusableInTouchMode="true"
+                            android:gravity="center"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp"
+                            android:paddingTop="7dp"
+                            android:paddingBottom="7dp"
+                            android:textColor="@color/accent"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -578,17 +646,49 @@
                     android:layout_weight="1"
                     android:layout_marginEnd="14dp"
                     android:background="@drawable/card_bg"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
                     android:orientation="vertical"
                     android:padding="20dp">
 
-                    <TextView
-                        android:id="@+id/tvWeakTitle"
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/study_weak_title"
-                        android:textColor="#F87171"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvWeakTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/study_weak_title"
+                            android:textColor="#F87171"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnReviewWeak"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:background="@drawable/pill_bg"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:focusableInTouchMode="true"
+                            android:gravity="center"
+                            android:nextFocusUp="@id/tabStudy"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
+                            android:textColor="@color/accent"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/tvWeakList"
