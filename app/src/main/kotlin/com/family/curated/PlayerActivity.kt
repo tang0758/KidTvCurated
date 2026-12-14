@@ -11,6 +11,8 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -26,6 +28,7 @@ import com.family.curated.data.GateKeeper
 import com.family.curated.data.QueueItem
 import com.family.curated.data.KioskKeys
 import com.family.curated.data.MediaGateway
+import com.family.curated.data.PlayerScrubMath
 import com.family.curated.data.PlaylistSync
 import com.family.curated.data.RemoteControl
 import com.family.curated.data.Smb
@@ -63,14 +66,34 @@ class PlayerActivity : AppCompatActivity() {
     private var skipIntroSec = 0
     private var skipOutroSec = 0
     private var useSoftwareCodec = false
+    private val hwDecodeWatchdog = Runnable {
+        val p = player ?: return@Runnable
+        if (isFinishing || isDestroyed || useSoftwareCodec || lastReadyAt > 0L) return@Runnable
+        if (p.playbackState == Player.STATE_BUFFERING && SoftwareFirstSelector.hasSoftwareDecoder("video/avc")) {
+            Log.w(TAG, "HW video decoder stalled in BUFFERING > 8s, switching to SoftwareFirstSelector")
+            useSoftwareCodec = true
+            resumeOverride = lastPos.coerceAtLeast(0L)
+            b.playerView.player = null
+            player = null
+            try { p.release() } catch (_: Exception) {}
+            startPlayer()
+        }
+    }
     private var currentSpeedIndex = 1
     private val speeds = floatArrayOf(0.75f, 1.0f, 1.25f)
     private val speedLabels = arrayOf("0.75x", "1.0x", "1.25x")
     /** 必看内容只允许 0.75x 和 1.0x，禁用 1.25x */
     private val allowedSpeedCount: Int get() = if (seekLock) 2 else speeds.size
     private var isZoomMode = false
-    /** 底部选项栏焦点：-1=未聚焦（正常播放控制），0=倍速，1=画面比例 */
-    private var optionFocusIndex = -1
+    private enum class ControlRow { PLAY_PAUSE, PROGRESS, OPTIONS }
+
+    /** 底部控制条纵向焦点行：第 1 层暂停/播放 → 第 2 层进度条 → 第 3 层倍速/画面比例 */
+    private var controlRow = ControlRow.PLAY_PAUSE
+    /** 第 3 层选项栏横向焦点：0=倍速，1=画面比例 */
+    private var optionFocusIndex = 0
+    /** 优酷风格进度条预览拖动目标位置；非空表示正在拖动预览，停手 0.7s 或按确认提交跳转 */
+    private var scrubTargetMs: Long? = null
+    private val commitScrubRunnable = Runnable { commitScrub() }
 
     private var lastPos = 0L
 
@@ -88,8 +111,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private var hideUi = Runnable {
-        optionFocusIndex = -1
-        renderOptionFocus()
+        controlRow = ControlRow.PLAY_PAUSE
+        renderControlFocus()
         b.controls.visibility = View.GONE
     }
 
@@ -145,8 +168,28 @@ class PlayerActivity : AppCompatActivity() {
         skipOutroSec = intent.getIntExtra(EXTRA_SKIP_OUTRO, 0)
         val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
 
-        b.tvSpeed.setOnClickListener { toggleSpeed(); showControls() }
-        b.tvResize.setOnClickListener { toggleResizeMode(); showControls() }
+        b.tvCenterPause.setOnClickListener {
+            togglePlayPause()
+            controlRow = ControlRow.PLAY_PAUSE
+            showControls()
+        }
+        b.btnPlayPause.setOnClickListener {
+            togglePlayPause()
+            controlRow = ControlRow.PLAY_PAUSE
+            showControls()
+        }
+        b.tvSpeed.setOnClickListener {
+            controlRow = ControlRow.OPTIONS
+            optionFocusIndex = 0
+            toggleSpeed()
+            showControls(6000L)
+        }
+        b.tvResize.setOnClickListener {
+            controlRow = ControlRow.OPTIONS
+            optionFocusIndex = 1
+            toggleResizeMode()
+            showControls(6000L)
+        }
 
         b.tvTitle.text = title
         b.tvTitle.postDelayed({ b.tvTitle.animate().alpha(0f).setDuration(600).start() }, 4000)
@@ -187,6 +230,13 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         val p = ExoPlayer.Builder(this)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus = */ true
+            )
             .setRenderersFactory(renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(MediaGateway.createDataSourceFactory()))
             .setLoadControl(loadControl)
@@ -223,13 +273,17 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
                     Player.STATE_READY -> {
+                        ui.removeCallbacks(hwDecodeWatchdog)
                         lastReadyAt = SystemClock.elapsedRealtime()
                         retrying = false
                         b.pbLoading.visibility = View.GONE
                         b.tvError.visibility = View.GONE
                         showControls()
                     }
-                    Player.STATE_BUFFERING -> b.pbLoading.visibility = View.VISIBLE
+                    Player.STATE_BUFFERING -> {
+                        b.pbLoading.visibility = View.VISIBLE
+                        updatePlayPauseButton()
+                    }
                     Player.STATE_ENDED -> {
                         if (endedHandled) return
                         endedHandled = true
@@ -247,6 +301,10 @@ class PlayerActivity : AppCompatActivity() {
                     View.VISIBLE else View.GONE
                 // 只统计「真的在放」的时间：暂停、缓冲都不算
                 if (isPlaying) WatchClock.start(clockToken) else WatchClock.stop(clockToken)
+                updatePlayPauseButton()
+                if (b.controls.visibility == View.VISIBLE) {
+                    scheduleControlsAutoHide(if (controlRow == ControlRow.OPTIONS) 6000L else 4000L)
+                }
             }
 
             /** 必看内容兜底拦截：不管是谁发起的向前 seek，一律拉回当前位置 */
@@ -265,6 +323,10 @@ class PlayerActivity : AppCompatActivity() {
         })
 
         p.prepare()
+        ui.removeCallbacks(hwDecodeWatchdog)
+        if (!useSoftwareCodec && lastReadyAt == 0L) {
+            ui.postDelayed(hwDecodeWatchdog, 8_000L)
+        }
         if (!tickerStarted) {
             tickerStarted = true
             startTicker()
@@ -279,6 +341,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun handleError(error: PlaybackException) {
+        ui.removeCallbacks(hwDecodeWatchdog)
         Log.w(TAG, "播放出错 code=${error.errorCodeName} message=${error.message}", error)
         if (!useSoftwareCodec && (error.errorCode in 4000..4999)) {
             Log.i(TAG, "检测到解码错误 code=${error.errorCodeName}，切换到软解回退 SoftwareFirstSelector")
@@ -348,6 +411,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun fail(msg: String) {
         retrying = false
         b.pbLoading.visibility = View.GONE
+        b.tvCenterPause.visibility = View.GONE
         b.tvError.visibility = View.VISIBLE
         b.tvError.text = msg
     }
@@ -389,12 +453,17 @@ class PlayerActivity : AppCompatActivity() {
                 val pos = p.currentPosition.coerceAtLeast(0)
                 val dur = p.duration
                 if (dur > 0) {
-                    b.pbProgress.progress = ((pos.toFloat() / dur) * 1000).toInt()
                     b.tvDuration.text = fmt(dur)
                     checkNearingEnd(pos, dur)
                 }
-                b.tvPosition.text = fmt(pos)
-                lastPos = pos
+                // 正在预览拖动进度条时，不要用旧播放位置把预览进度条拉回去
+                if (scrubTargetMs == null) {
+                    if (dur > 0) {
+                        b.pbProgress.progress = ((pos.toFloat() / dur) * 1000).toInt()
+                    }
+                    b.tvPosition.text = fmt(pos)
+                    lastPos = pos
+                }
 
                 // 到点 / 时长用尽：停下并交给锁屏
                 if (nowRt - lastGuardAt >= 2_000L) {
@@ -582,24 +651,61 @@ class PlayerActivity : AppCompatActivity() {
         com.family.curated.data.DailyLogStore.refreshTodayWatchMs()
     }
 
+    private fun togglePlayPause() {
+        val p = player ?: return
+        if (p.playWhenReady) p.pause() else p.play()
+        updatePlayPauseButton()
+    }
+
+    private fun updatePlayPauseButton() {
+        val p = player
+        val playing = p?.playWhenReady != false
+        b.btnPlayPause.setText(if (playing) R.string.player_btn_pause else R.string.player_btn_play)
+        val showCenterPause = p != null && !playing &&
+            b.tvError.visibility != View.VISIBLE &&
+            !autoNextRunning &&
+            b.pbLoading.visibility != View.VISIBLE
+        b.tvCenterPause.visibility = if (showCenterPause) View.VISIBLE else View.GONE
+    }
+
+    private fun scheduleControlsAutoHide(timeoutMs: Long) {
+        ui.removeCallbacks(hideUi)
+        // 暂停态保持控制条常显，恢复播放后再按超时自动收起（与传统 TV 播放器一致）
+        if (player?.playWhenReady != false) {
+            ui.postDelayed(hideUi, timeoutMs)
+        }
+    }
+
     private fun showControls(timeoutMs: Long = 4000L) {
         b.controls.visibility = View.VISIBLE
         b.controls.alpha = 1f
-        renderOptionFocus()
-        ui.removeCallbacks(hideUi)
-        ui.postDelayed(hideUi, timeoutMs)
+        updatePlayPauseButton()
+        renderControlFocus()
+        scheduleControlsAutoHide(timeoutMs)
     }
 
     private fun hideControls() {
-        optionFocusIndex = -1
-        renderOptionFocus()
+        commitScrub()
+        controlRow = ControlRow.PLAY_PAUSE
+        renderControlFocus()
         ui.removeCallbacks(hideUi)
         b.controls.visibility = View.GONE
     }
 
-    private fun renderOptionFocus() {
-        val speedFocused = optionFocusIndex == 0
-        val resizeFocused = optionFocusIndex == 1
+    private fun renderControlFocus() {
+        val playFocused = controlRow == ControlRow.PLAY_PAUSE
+        val progressFocused = controlRow == ControlRow.PROGRESS
+        val speedFocused = controlRow == ControlRow.OPTIONS && optionFocusIndex == 0
+        val resizeFocused = controlRow == ControlRow.OPTIONS && optionFocusIndex == 1
+
+        b.btnPlayPause.isSelected = playFocused
+        b.btnPlayPause.scaleX = if (playFocused) 1.06f else 1f
+        b.btnPlayPause.scaleY = if (playFocused) 1.06f else 1f
+
+        b.progressRow.isSelected = progressFocused
+        b.progressRow.scaleX = if (progressFocused) 1.015f else 1f
+        b.progressRow.scaleY = if (progressFocused) 1.04f else 1f
+
         b.tvSpeed.isSelected = speedFocused
         b.tvResize.isSelected = resizeFocused
         b.tvSpeed.setTextColor(if (speedFocused) 0xFFFFFFFF.toInt() else 0xFFE0E0E0.toInt())
@@ -608,9 +714,13 @@ class PlayerActivity : AppCompatActivity() {
         b.tvSpeed.scaleY = if (speedFocused) 1.06f else 1f
         b.tvResize.scaleX = if (resizeFocused) 1.06f else 1f
         b.tvResize.scaleY = if (resizeFocused) 1.06f else 1f
-        b.tvOptionHint.setText(
-            if (optionFocusIndex >= 0) R.string.player_hint_options else R.string.player_hint_idle
-        )
+
+        val hintRes = when (controlRow) {
+            ControlRow.PLAY_PAUSE -> R.string.player_hint_play_pause
+            ControlRow.PROGRESS -> if (seekLock) R.string.player_hint_progress_locked else R.string.player_hint_progress
+            ControlRow.OPTIONS -> R.string.player_hint_options
+        }
+        b.tvOptionHint.setText(hintRes)
     }
 
     private fun toggleSpeed() {
@@ -638,7 +748,7 @@ class PlayerActivity : AppCompatActivity() {
         b.tvResize.setText(if (isZoomMode) R.string.player_resize_zoom else R.string.player_resize_fit)
     }
 
-    /** 必看内容直接禁止快进，允许回退重看 */
+    /** 必看内容直接禁止快进，允许回退重看（用于媒体上下曲键的立即跳转） */
     private fun seekBy(deltaMs: Long) {
         val p = player ?: return
         if (seekLock && deltaMs > 0) {
@@ -651,6 +761,43 @@ class PlayerActivity : AppCompatActivity() {
         if (dur > 0) target = target.coerceAtMost(dur - 1_000)
         p.seekTo(target)
         showControls()
+    }
+
+    /** 优酷风格防抖预览拖动：短按 6s、长按加速 25s，停手 0.7s 或按确认一次性真正跳转 */
+    private fun scrubBy(direction: Int, repeatCount: Int) {
+        val p = player ?: return
+        val dur = p.duration
+        val base = scrubTargetMs ?: p.currentPosition.coerceAtLeast(0L)
+        val target = PlayerScrubMath.nextTargetMs(base, dur, direction, repeatCount, seekLock)
+        if (target == null) {
+            nudge(getString(R.string.player_seek_locked_toast))
+            showControls()
+            return
+        }
+        scrubTargetMs = target
+        b.tvPosition.text = fmt(target)
+        if (dur > 0) {
+            b.pbProgress.progress = ((target.toFloat() / dur) * 1000).toInt()
+        }
+        val durStr = if (dur > 0) fmt(dur) else "--:--"
+        b.tvSeekPreview.text = getString(
+            if (direction > 0) R.string.player_seek_preview_fwd else R.string.player_seek_preview_back,
+            fmt(target), durStr
+        )
+        b.tvSeekPreview.visibility = View.VISIBLE
+        ui.removeCallbacks(commitScrubRunnable)
+        ui.postDelayed(commitScrubRunnable, PlayerScrubMath.COMMIT_DELAY_MS)
+        controlRow = ControlRow.PROGRESS
+        showControls(5000L)
+    }
+
+    private fun commitScrub() {
+        ui.removeCallbacks(commitScrubRunnable)
+        val target = scrubTargetMs ?: return
+        scrubTargetMs = null
+        b.tvSeekPreview.visibility = View.GONE
+        player?.seekTo(target)
+        lastPos = target
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -684,10 +831,124 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
         }
-        val p = player ?: return super.onKeyDown(keyCode, event)
-        // 选项栏已聚焦：左右切换按钮、确认修改、上/返回退出选项栏（不误退播放页）
-        if (optionFocusIndex >= 0 && b.controls.visibility == View.VISIBLE) {
+        if (player == null) return super.onKeyDown(keyCode, event)
+
+        // 独立媒体键在任何状态下直接响应
+        when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                togglePlayPause()
+                controlRow = ControlRow.PLAY_PAUSE
+                showControls()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                scrubBy(-1, event?.repeatCount ?: 0)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                scrubBy(+1, event?.repeatCount ?: 0)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                controlRow = ControlRow.PROGRESS
+                seekBy(60_000)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                controlRow = ControlRow.PROGRESS
+                seekBy(-60_000)
+                return true
+            }
+        }
+
+        // 控制条隐藏时：按确认键直接暂停/继续并聚焦第 1 层；按左右直接进第 2 层预览拖动；按上下/菜单呼出控制条
+        if (b.controls.visibility != View.VISIBLE) {
             when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    togglePlayPause()
+                    controlRow = ControlRow.PLAY_PAUSE
+                    showControls()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> {
+                    controlRow = ControlRow.PLAY_PAUSE
+                    showControls()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    scrubBy(-1, event?.repeatCount ?: 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    scrubBy(+1, event?.repeatCount ?: 0)
+                    return true
+                }
+            }
+            return super.onKeyDown(keyCode, event)
+        }
+
+        // 控制条已展开：3 层纵向导航（暂停/播放 → 进度条 → 倍速/画面比例）
+        when (controlRow) {
+            ControlRow.PLAY_PAUSE -> when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    togglePlayPause()
+                    showControls()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    controlRow = ControlRow.PROGRESS
+                    showControls(5000L)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    scrubBy(-1, event?.repeatCount ?: 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    scrubBy(+1, event?.repeatCount ?: 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_BACK -> {
+                    hideControls()
+                    return true
+                }
+            }
+            ControlRow.PROGRESS -> when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    scrubBy(-1, event?.repeatCount ?: 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    scrubBy(+1, event?.repeatCount ?: 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (scrubTargetMs != null) {
+                        commitScrub()
+                    } else {
+                        togglePlayPause()
+                    }
+                    showControls(5000L)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    commitScrub()
+                    controlRow = ControlRow.PLAY_PAUSE
+                    showControls()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    commitScrub()
+                    controlRow = ControlRow.OPTIONS
+                    showControls(6000L)
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK -> {
+                    hideControls()
+                    return true
+                }
+            }
+            ControlRow.OPTIONS -> when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
                     if (optionFocusIndex > 0) optionFocusIndex--
                     showControls(6000L)
@@ -704,65 +965,18 @@ class PlayerActivity : AppCompatActivity() {
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {
-                    optionFocusIndex = -1
-                    showControls()
-                    return true
-                }
-                KeyEvent.KEYCODE_BACK -> {
-                    hideControls()
-                    return true
-                }
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                    if (p.isPlaying) p.pause() else p.play()
-                    showControls(6000L)
+                    controlRow = ControlRow.PROGRESS
+                    showControls(5000L)
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     showControls(6000L)
                     return true
                 }
-            }
-            return super.onKeyDown(keyCode, event)
-        }
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (b.controls.visibility != View.VISIBLE) {
-                    showControls()
-                } else {
-                    if (p.isPlaying) p.pause() else p.play()
-                    showControls()
+                KeyEvent.KEYCODE_BACK -> {
+                    hideControls()
+                    return true
                 }
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                if (p.isPlaying) p.pause() else p.play()
-                showControls()
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU -> {
-                optionFocusIndex = 0
-                showControls(6000L)
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                if (b.controls.visibility != View.VISIBLE) showControls()
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                seekBy(-15_000)
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                seekBy(15_000)
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                seekBy(60_000)
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                seekBy(-60_000)
-                return true
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -788,7 +1002,11 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        optionFocusIndex = -1
+        ui.removeCallbacks(hwDecodeWatchdog)
+        ui.removeCallbacks(commitScrubRunnable)
+        scrubTargetMs = null
+        b.tvSeekPreview.visibility = View.GONE
+        controlRow = ControlRow.PLAY_PAUSE
         // 页面被盖住（家长锁屏、切走）时不许后台继续倒计时启动下一集
         if (autoNextRunning) {
             autoNextRunning = false

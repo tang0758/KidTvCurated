@@ -830,9 +830,7 @@ class LockActivity : AppCompatActivity() {
             val entered = pinBuffer.toString().takeLast(targetLen)
             pinBuffer.setLength(0)
             if (entered == targetPin) {
-                Extras.grantTemp(15)
-                Toast.makeText(this, getString(R.string.lock_granted_15), Toast.LENGTH_SHORT).show()
-                finish()
+                showTempGrantPicker()
             } else {
                 Toast.makeText(this, getString(R.string.word_wrong_pin), Toast.LENGTH_SHORT).show()
             }
@@ -843,12 +841,30 @@ class LockActivity : AppCompatActivity() {
         PinPadDialog.showVerify(
             context = this,
             title = getString(R.string.lock_pin_title),
-            message = getString(R.string.lock_pin_msg),
-            confirmLabel = getString(R.string.temp_15)
+            message = getString(R.string.lock_pin_msg_choose),
+            confirmLabel = getString(R.string.lock_pin_ok)
         ) {
-            Extras.grantTemp(15)
-            Toast.makeText(this, getString(R.string.lock_granted_15), Toast.LENGTH_SHORT).show()
-            finish()
+            showTempGrantPicker()
         }
+    }
+
+    private fun showTempGrantPicker() {
+        val options = arrayOf(
+            getString(R.string.temp_15),
+            getString(R.string.temp_30),
+            getString(R.string.temp_60),
+            getString(R.string.temp_120)
+        )
+        val minutes = intArrayOf(15, 30, 60, 120)
+        android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle(getString(R.string.lock_pin_title))
+            .setItems(options) { _, which ->
+                val mins = minutes[which]
+                Extras.grantTemp(mins)
+                Toast.makeText(this, getString(R.string.set_temp_granted, mins), Toast.LENGTH_SHORT).show()
+                finish()
+            }
+            .setNegativeButton(getString(R.string.common_cancel), null)
+            .show()
     }
 }

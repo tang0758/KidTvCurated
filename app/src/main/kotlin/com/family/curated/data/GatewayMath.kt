@@ -12,11 +12,14 @@ package com.family.curated.data
  */
 object GatewayMath {
 
-    /** 探测结果的缓存有效期，与修复前保持一致 */
+    /** 探测成功结果的缓存有效期 */
     const val PROBE_TTL_MS = 60_000L
 
+    /** 探测失败的短缓存有效期：网关偶发抖动时 15 秒后即可自动切回高速 HTTP，不长久滞留 SMB */
+    const val PROBE_NEG_TTL_MS = 15_000L
+
     /** 主线程最多等后台探测多久；超时按「网关不可用」走 SMB，绝不卡住起播 */
-    const val PROBE_WAIT_MS = 1_500L
+    const val PROBE_WAIT_MS = 2_200L
 
     /** [available] 为 null 表示还没探测过；[lastProbeMs] 用墙上时间即可，时间回拨另做处理 */
     data class State(val available: Boolean? = null, val lastProbeMs: Long = 0L)
@@ -26,9 +29,10 @@ object GatewayMath {
      * 避免一次回拨把缓存永久钉住。
      */
     fun fresh(state: State, nowMs: Long, ttlMs: Long = PROBE_TTL_MS): Boolean {
-        if (state.available == null) return false
+        val avail = state.available ?: return false
         val age = nowMs - state.lastProbeMs
-        return age >= 0 && age < ttlMs
+        val effectiveTtl = if (avail) ttlMs else minOf(ttlMs, PROBE_NEG_TTL_MS)
+        return age >= 0 && age < effectiveTtl
     }
 
     /** 是否该重新探测（缓存为空或已过期） */

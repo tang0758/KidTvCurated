@@ -28,7 +28,11 @@ class BootReceiver : BroadcastReceiver() {
         try {
             Extras.init(context)
             if (!Extras.kiosk().enabled) return
-            // 家长临时放行期间不要把自己又拉回来
+            // 「不限时」家长放行在电视重启后自动恢复儿童锁，防昨晚忘关导致次日失效
+            if (Extras.kioskExitUnlimitedFlag()) {
+                Extras.clearKioskExit()
+            }
+            // 家长限时放行期间不要把自己又拉回来
             if (Extras.kioskExitActive()) return
             context.startActivity(
                 Intent(context, MainActivity::class.java)

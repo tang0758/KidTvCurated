@@ -68,6 +68,7 @@ class GatewayMathTest {
         assertEquals(false, s.available)
         assertFalse(GatewayMath.httpPreferred(s, now + 10_000L))
         assertFalse(GatewayMath.shouldProbe(s, now + 10_000L))
+        assertTrue(GatewayMath.shouldProbe(s, now + GatewayMath.PROBE_NEG_TTL_MS))
         assertTrue(GatewayMath.shouldProbe(s, now + GatewayMath.PROBE_TTL_MS))
     }
 

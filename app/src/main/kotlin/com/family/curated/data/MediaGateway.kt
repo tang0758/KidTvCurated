@@ -39,8 +39,8 @@ object MediaGateway {
         val ok = try {
             val conn = URL("http://${cfg.host}:$port/api/desktop/ping")
                 .openConnection() as HttpURLConnection
-            conn.connectTimeout = 1200
-            conn.readTimeout = 1200
+            conn.connectTimeout = 2000
+            conn.readTimeout = 2000
             conn.requestMethod = "GET"
             val code = conn.responseCode
             conn.disconnect()

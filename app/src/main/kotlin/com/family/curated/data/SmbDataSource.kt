@@ -34,6 +34,8 @@ class SmbDataSource : BaseDataSource(false) {
     companion object {
         private const val TAG = "SmbDataSource"
         private const val READ_ATTEMPTS = 3
+        /** 256 KB 预读缓冲：避免 ExoPlayer 每次 8 KB 触发一次 SMB2 网络往返导致卡顿转圈 */
+        private const val READ_AHEAD_BYTES = 256 * 1024
     }
 
     private var file: SmbFile? = null
@@ -42,6 +44,9 @@ class SmbDataSource : BaseDataSource(false) {
     private var bytesRemaining = 0L
     private var opened = false
     private var openedPath: String = ""
+    private val readAhead = ByteArray(READ_AHEAD_BYTES)
+    private var bufStart = 0L
+    private var bufLen = 0
 
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
@@ -67,6 +72,8 @@ class SmbDataSource : BaseDataSource(false) {
         }
         file = f
         position = dataSpec.position
+        bufStart = 0L
+        bufLen = 0
         var total = f.sizeBytes()
         if (total <= 0L) {
             try { Thread.sleep(200) } catch (e: InterruptedException) { Thread.currentThread().interrupt() }
@@ -94,21 +101,37 @@ class SmbDataSource : BaseDataSource(false) {
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
-        var f = file ?: throw IOException("数据源已关闭")
-
         val toRead = if (bytesRemaining == Long.MAX_VALUE) length
         else minOf(length.toLong(), bytesRemaining).toInt()
-        val at = position
+
+        if (bufLen <= 0 || position < bufStart || position >= bufStart + bufLen) {
+            val fetchLen = if (bytesRemaining == Long.MAX_VALUE) {
+                READ_AHEAD_BYTES
+            } else {
+                minOf(READ_AHEAD_BYTES.toLong(), bytesRemaining).toInt().coerceAtLeast(1)
+            }
+            val n = readFromSmb(position, readAhead, 0, fetchLen)
+            if (n <= 0) return C.RESULT_END_OF_INPUT
+            bufStart = position
+            bufLen = n
+        }
+
+        val bufOffset = (position - bufStart).toInt()
+        val copyLen = minOf(toRead, bufLen - bufOffset)
+        System.arraycopy(readAhead, bufOffset, buffer, offset, copyLen)
+        position += copyLen
+        if (bytesRemaining != Long.MAX_VALUE) bytesRemaining -= copyLen
+        bytesTransferred(copyLen)
+        return copyLen
+    }
+
+    private fun readFromSmb(at: Long, dst: ByteArray, dstOffset: Int, toRead: Int): Int {
+        var f = file ?: throw IOException("数据源已关闭")
         var last: Exception? = null
 
         for (attempt in 0 until READ_ATTEMPTS) {
             try {
-                val n = synchronized(f) { f.read(buffer, at, offset, toRead) }
-                if (n <= 0) return C.RESULT_END_OF_INPUT
-                position = at + n
-                if (bytesRemaining != Long.MAX_VALUE) bytesRemaining -= n
-                bytesTransferred(n)
-                return n
+                return synchronized(f) { f.read(dst, at, dstOffset, toRead) }
             } catch (e: Exception) {
                 last = e
                 Log.w(TAG, "read ${attempt + 1}/$READ_ATTEMPTS 失败 @$at: ${e.javaClass.simpleName}: ${e.message}")
@@ -136,6 +159,8 @@ class SmbDataSource : BaseDataSource(false) {
 
     override fun close() {
         uri = null
+        bufStart = 0L
+        bufLen = 0
         try { file?.close() } catch (e: Exception) { }
         file = null
         if (opened) {

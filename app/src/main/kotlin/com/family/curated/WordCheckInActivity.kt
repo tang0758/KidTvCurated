@@ -4,8 +4,6 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
@@ -14,6 +12,12 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.AudioAttributes as Media3AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import com.family.curated.data.CardMastery
 import com.family.curated.data.CardType
 import com.family.curated.data.ClockGuard
@@ -155,7 +159,10 @@ class WordCheckInActivity : AppCompatActivity() {
     private val preAnswerSnapshots = HashMap<String, WordCheckInMath.MemoryState>()
     private val sessionChoices = HashMap<String, WordCheckInMath.Action>()
 
-    private var mediaPlayer: MediaPlayer? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var audioReqSeq = 0
+    private var activeSpeakFallbackText: String = ""
+    private var activeSpeakFallbackLocale: Locale = Locale.US
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var currentTtsLocale: Locale? = null
@@ -550,8 +557,32 @@ class WordCheckInActivity : AppCompatActivity() {
         }
     }
 
+    private fun ensureExoPlayer(): ExoPlayer {
+        exoPlayer?.let { return it }
+        return ExoPlayer.Builder(this)
+            .setAudioAttributes(
+                Media3AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                    .build(),
+                /* handleAudioFocus = */ true
+            )
+            .build()
+            .also { p ->
+                p.addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (!isFinishing && !isDestroyed && activeSpeakFallbackText.isNotBlank()) {
+                            speakTts(activeSpeakFallbackText, activeSpeakFallbackLocale)
+                        }
+                    }
+                })
+                exoPlayer = p
+            }
+    }
+
     private fun playWordAudio(card: LearningCard) {
-        releasePlayer()
+        val seq = ++audioReqSeq
+        stopPlayback()
         val audioPath = card.audio?.trim().orEmpty()
         val speakLocale = if (card.type == CardType.WORD) Locale.US else Locale.CHINA
         val speakText = card.ttsText.ifBlank {
@@ -565,6 +596,8 @@ class WordCheckInActivity : AppCompatActivity() {
                 card.title
             }
         }
+        activeSpeakFallbackText = speakText
+        activeSpeakFallbackLocale = speakLocale
         if (audioPath.isBlank()) {
             speakTts(speakText, speakLocale)
             return
@@ -574,29 +607,27 @@ class WordCheckInActivity : AppCompatActivity() {
             val localSource = fetchAudioToCache(audioPath)
             val dataSource = localSource ?: buildGatewayAudioUrl(audioPath)
             if (dataSource == null) {
-                runOnUiThread { speakTts(speakText, speakLocale) }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && seq == audioReqSeq) {
+                        speakTts(speakText, speakLocale)
+                    }
+                }
                 return@execute
             }
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed || seq != audioReqSeq) return@runOnUiThread
                 if (currentCard()?.let { LearningMath.cardId(it) } != expectedId) return@runOnUiThread
                 try {
-                    val mp = MediaPlayer().apply {
-                        setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build()
-                        )
-                        setDataSource(dataSource)
-                        setOnPreparedListener { it.start() }
-                        setOnErrorListener { _, _, _ ->
-                            speakTts(speakText, speakLocale)
-                            true
-                        }
-                        prepareAsync()
+                    val uri = if (dataSource.startsWith("http://") || dataSource.startsWith("https://")) {
+                        Uri.parse(dataSource)
+                    } else {
+                        Uri.fromFile(File(dataSource))
                     }
-                    mediaPlayer = mp
+                    val p = ensureExoPlayer()
+                    p.stop()
+                    p.setMediaItem(MediaItem.fromUri(uri))
+                    p.prepare()
+                    p.playWhenReady = true
                 } catch (_: Exception) {
                     speakTts(speakText, speakLocale)
                 }
@@ -764,11 +795,26 @@ class WordCheckInActivity : AppCompatActivity() {
         b.btnSummaryDone.post { b.btnSummaryDone.requestFocus() }
     }
 
-    private fun releasePlayer() {
+    private fun stopPlayback() {
         try {
-            mediaPlayer?.release()
+            exoPlayer?.stop()
         } catch (_: Exception) {}
-        mediaPlayer = null
+    }
+
+    private fun releasePlayer() {
+        audioReqSeq++
+        try {
+            exoPlayer?.release()
+        } catch (_: Exception) {}
+        exoPlayer = null
+    }
+
+    override fun onPause() {
+        stopPlayback()
+        try {
+            tts?.stop()
+        } catch (_: Exception) {}
+        super.onPause()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

@@ -10,6 +10,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.widget.Toast
 import com.family.curated.data.AppGuard
 import com.family.curated.data.DailyLogStore
 import com.family.curated.data.Diag
@@ -17,6 +19,7 @@ import com.family.curated.data.Extras
 import com.family.curated.data.ExtWatchTracker
 import com.family.curated.data.FamilyBoardStore
 import com.family.curated.data.GateKeeper
+import com.family.curated.data.KioskExitMath
 import com.family.curated.data.PlaylistSync
 import com.family.curated.data.StateBackup
 import com.family.curated.data.Store
@@ -258,6 +261,16 @@ class KidApp : Application(), Application.ActivityLifecycleCallbacks {
         // 顺序反了整段时长会丢（ADR-01 4.2 / 8 节）
         ExtWatchTracker.settle(a)
         if (Extras.appLaunchActive()) Extras.clearAppLaunch()
+        // 「不限时」家长放行在家长重新打开 KidTV 时自动恢复儿童锁（5 秒宽限期防刚点退出瞬间误触发）
+        if (KioskExitMath.shouldAutoRestoreUnlimitedOnResume(
+                unlimitedFlag = Extras.kioskExitUnlimitedFlag(),
+                grantedElapsedMs = Extras.kioskExitUnlimitedGrantedRt(),
+                nowElapsedMs = SystemClock.elapsedRealtime()
+            )
+        ) {
+            Extras.clearKioskExit()
+            Toast.makeText(a, a.getString(R.string.set_kiosk_restored), Toast.LENGTH_SHORT).show()
+        }
         // 从播放页 / 锁屏 / 别的应用回到主界面时，立刻查一次清单（下一次 1 秒 tick 生效）
         if (a is MainActivity) PlaylistSync.nudge()
         // 非播放页统一按护眼配置生效，播放页显式清掉护眼遮罩与窗口亮度覆写

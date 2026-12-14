@@ -9,7 +9,9 @@ import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.family.curated.data.AppCatalog
+import com.family.curated.data.ClockGuard
 import com.family.curated.data.Extras
+import com.family.curated.data.KioskExitMath
 import com.family.curated.data.PlaylistWriter
 import com.family.curated.data.Store
 import com.family.curated.ui.PinPadDialog
@@ -155,15 +157,47 @@ object ParentTools {
             .show()
     }
 
+    private sealed class ExitGrant {
+        data class Timed(val minutes: Int, val tonight: Boolean = false) : ExitGrant()
+        object Unlimited : ExitGrant()
+    }
+
     /**
-     * 家长出口：先开一段临时放行，再显式启动别的桌面。
-     * 不放行的话前台守卫会立刻把家长拉回来，等于把自己也锁在外面。
+     * 家长出口：先让家长选择放行时长（默认分钟 / 2小时 / 今晚到明早05:00 / 不限时），
+     * 再显式启动别的桌面。不放行的话前台守卫会立刻把家长拉回来。
      */
     fun exitToLauncher(activity: AppCompatActivity) {
         val k = Extras.kiosk()
+        val defaultMinutes = k.exitMinutes.coerceIn(1, 24 * 60)
+        val labels = arrayOf(
+            activity.getString(R.string.pt_exit_opt_default, defaultMinutes),
+            activity.getString(R.string.pt_exit_opt_2h),
+            activity.getString(R.string.pt_exit_opt_tonight),
+            activity.getString(R.string.pt_exit_opt_unlimited)
+        )
+        AlertDialog.Builder(activity, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle(activity.getString(R.string.pt_exit_duration_title))
+            .setItems(labels) { _, which ->
+                val grant = when (which) {
+                    0 -> ExitGrant.Timed(defaultMinutes)
+                    1 -> ExitGrant.Timed(120)
+                    2 -> ExitGrant.Timed(
+                        KioskExitMath.minutesUntilNextMorning(ClockGuard.now()),
+                        tonight = true
+                    )
+                    else -> ExitGrant.Unlimited
+                }
+                proceedExitToLauncher(activity, grant)
+            }
+            .setNegativeButton(activity.getString(R.string.common_cancel), null)
+            .show()
+    }
+
+    private fun proceedExitToLauncher(activity: AppCompatActivity, grant: ExitGrant) {
+        val k = Extras.kiosk()
         val configured = ComponentName.unflattenFromString(k.exitComponent)
         if (configured != null) {
-            if (launchComponent(activity, configured, k.exitMinutes)) return
+            if (launchComponent(activity, configured, grant)) return
         }
 
         val pm = activity.packageManager
@@ -187,7 +221,7 @@ object ParentTools {
             .setTitle(activity.getString(R.string.pt_launcher_title))
             .setItems(labels) { _, which ->
                 val ai = candidates[which].activityInfo
-                if (!launchComponent(activity, ComponentName(ai.packageName, ai.name), k.exitMinutes)) {
+                if (!launchComponent(activity, ComponentName(ai.packageName, ai.name), grant)) {
                     Toast.makeText(
                         activity,
                         activity.getString(R.string.pt_launch_failed),
@@ -202,19 +236,27 @@ object ParentTools {
     private fun launchComponent(
         activity: AppCompatActivity,
         cmp: ComponentName,
-        minutes: Int
+        grant: ExitGrant
     ): Boolean = try {
-        Extras.grantKioskExit(minutes)
+        when (grant) {
+            is ExitGrant.Timed -> Extras.grantKioskExit(grant.minutes)
+            ExitGrant.Unlimited -> Extras.grantKioskExitUnlimited()
+        }
         activity.startActivity(
             Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(cmp)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-        Toast.makeText(
-            activity, activity.getString(R.string.pt_temp_granted, minutes),
-            Toast.LENGTH_LONG
-        ).show()
+        val toastText = when (grant) {
+            is ExitGrant.Timed -> if (grant.tonight) {
+                activity.getString(R.string.pt_temp_granted_tonight)
+            } else {
+                activity.getString(R.string.pt_temp_granted, grant.minutes)
+            }
+            ExitGrant.Unlimited -> activity.getString(R.string.pt_temp_granted_unlimited)
+        }
+        Toast.makeText(activity, toastText, Toast.LENGTH_LONG).show()
         true
     } catch (e: Exception) {
         Extras.clearKioskExit()

@@ -229,6 +229,8 @@
     <string name="lock_pin_hint">输入家长密码</string>
     <string name="lock_pin_title">家长临时放行</string>
     <string name="lock_pin_msg">输入密码后放行 15 分钟（密码在 tv.json 的 pin 字段）</string>
+    <string name="lock_pin_msg_choose">输入家长密码后选择临时放行时长（密码在 tv.json 的 pin 字段）</string>
+    <string name="lock_pin_ok">确定</string>
 
     <!-- ==================== 家长工具（PIN / 选应用 / 退出桌面） ==================== -->
     <string name="pt_pin_title_default">家长选项</string>
@@ -242,6 +244,13 @@
     <string name="pt_launcher_title">退出到哪个桌面？</string>
     <string name="pt_launch_failed">启动失败，请把组件名写进 kiosk.exitComponent</string>
     <string name="pt_temp_granted">已临时放行 %1$d 分钟，回来后可在家长控制里结束放行</string>
+    <string name="pt_exit_duration_title">退出到桌面 · 放行多久？</string>
+    <string name="pt_exit_opt_default">放行 %1$d 分钟</string>
+    <string name="pt_exit_opt_2h">放行 2 小时</string>
+    <string name="pt_exit_opt_tonight">今晚不拉回（到明早 05:00 自动恢复）</string>
+    <string name="pt_exit_opt_unlimited">不限时（重启或重开小剧场后恢复）</string>
+    <string name="pt_temp_granted_tonight">已放行到明早 05:00，期间不会自动拉回</string>
+    <string name="pt_temp_granted_unlimited">已不限时放行，重启电视或重新打开小剧场后自动恢复儿童锁</string>
     <string name="pt_unsynced_title">有设置没同步到 NAS</string>
     <string name="pt_unsynced_head">上次在电视上改「%1$s」时没能写进 NAS：\n</string>
     <string name="pt_unsynced_mid">\n\nNAS 上仍是你上次保存的内容，电视本机也没有改，两边都没有偷偷变。\n\n</string>
@@ -487,11 +496,20 @@
     <string name="daily_log_meta_counts_v2">英 %1$d · 汉 %2$d · 诗 %3$d · 视 %4$d · 片 %5$d分</string>
 
     <!-- ==================== 播放器底部选项栏 ==================== -->
+    <string name="player_btn_pause">⏸ 暂停</string>
+    <string name="player_btn_play">▶ 继续播放</string>
     <string name="player_speed_label">倍速 %1$s</string>
     <string name="player_resize_fit">画面 适应</string>
     <string name="player_resize_zoom">画面 铺满</string>
-    <string name="player_hint_idle">按「下」调整倍速 / 画面</string>
-    <string name="player_hint_options">左右选按钮 · 确认切换 · 上/返回退出</string>
+    <string name="player_hint_idle">确认 暂停/继续 · 下 切进度条</string>
+    <string name="player_hint_play_pause">确认 暂停/继续 · 下 进进度条 · 返回 隐藏</string>
+    <string name="player_hint_progress">左右 快退/快进 6s（长按 25s）· 上 暂停 · 下 倍速/画面</string>
+    <string name="player_hint_progress_locked">左 回看 6s（长按 25s，必看禁快进）· 上 暂停 · 下 倍速/画面</string>
+    <string name="player_hint_options">左右 选倍速/画面 · 确认 切换 · 上 回进度条</string>
+    <string name="player_seek_preview_fwd">⏩ %1$s / %2$s</string>
+    <string name="player_seek_preview_back">⏪ %1$s / %2$s</string>
+    <string name="player_center_pause_icon">▶</string>
+    <string name="player_seek_locked_toast">必看内容不能快进哦</string>
 
     <!-- ==================== RQ-011 生词 / 汉字巩固模式 ==================== -->
     <string name="review_title_default">薄弱项巩固</string>

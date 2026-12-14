@@ -13,6 +13,20 @@
         app:resize_mode="fit"
         app:shutter_background_color="#000000" />
 
+    <!-- 优酷风格暂停指示：暂停时正中央浮现半透明大播放标志，区分暂停与卡顿转圈 -->
+    <TextView
+        android:id="@+id/tvCenterPause"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_pause_circle"
+        android:gravity="center"
+        android:paddingStart="6dp"
+        android:text="@string/player_center_pause_icon"
+        android:textColor="#FFFFFF"
+        android:textSize="40sp"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/tvTitle"
         android:layout_width="wrap_content"
@@ -53,8 +67,8 @@
         android:background="@drawable/scrim_bottom"
         android:paddingStart="48dp"
         android:paddingEnd="48dp"
-        android:paddingTop="48dp"
-        android:paddingBottom="36dp"
+        android:paddingTop="32dp"
+        android:paddingBottom="30dp"
         android:visibility="gone">
 
         <TextView
@@ -62,70 +76,120 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="18dp"
+            android:layout_marginBottom="10dp"
+            android:textColor="#CCFFFFFF"
+            android:textSize="16sp" />
+
+        <!-- 第 1 层：暂停 / 继续播放主按钮 -->
+        <TextView
+            android:id="@+id/btnPlayPause"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/pill_bg"
+            android:paddingStart="28dp"
+            android:paddingEnd="28dp"
+            android:paddingTop="9dp"
+            android:paddingBottom="9dp"
+            android:text="@string/player_btn_pause"
             android:textColor="#FFFFFF"
-            android:textSize="22sp" />
+            android:textSize="18sp"
+            android:textStyle="bold" />
 
-        <ProgressBar
-            android:id="@+id/pbProgress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="8dp"
-            android:max="1000"
-            android:progressTint="@color/accent"
-            android:progressBackgroundTint="#55FFFFFF" />
+        <!-- 进度条拖动预览气泡（连按不卡顿，停手 0.7s 或按确认提交跳转） -->
+        <TextView
+            android:id="@+id/tvSeekPreview"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/pill_bg"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:textColor="@color/accent"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
+        <!-- 第 2 层：进度条行（聚焦时高亮外框，支持左右快退/快进） -->
         <LinearLayout
+            android:id="@+id/progressRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
+            android:background="@drawable/pill_bg"
             android:gravity="center_vertical"
-            android:layout_marginTop="12dp">
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp">
 
             <TextView
                 android:id="@+id/tvPosition"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:text="00:00"
                 android:textColor="#E0E0E0"
-                android:textSize="15sp"
-                android:text="00:00" />
+                android:textSize="15sp" />
+
+            <ProgressBar
+                android:id="@+id/pbProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="0dp"
+                android:layout_height="10dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:layout_weight="1"
+                android:max="1000"
+                android:progressBackgroundTint="#55FFFFFF"
+                android:progressTint="@color/accent" />
+
+            <TextView
+                android:id="@+id/tvDuration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="00:00"
+                android:textColor="#A0A0A0"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <!-- 第 3 层：倍速与画面比例选项行 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/tvSpeed"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="20dp"
                 android:background="@drawable/pill_bg"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:paddingTop="5dp"
-                android:paddingBottom="5dp"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="倍速 1.0x"
                 android:textColor="#E0E0E0"
-                android:textSize="14sp"
-                android:text="倍速 1.0x" />
+                android:textSize="15sp" />
 
             <TextView
                 android:id="@+id/tvResize"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="14dp"
                 android:background="@drawable/pill_bg"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:paddingTop="5dp"
-                android:paddingBottom="5dp"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="画面 适应"
                 android:textColor="#E0E0E0"
-                android:textSize="14sp"
-                android:text="画面 适应" />
-
-            <TextView
-                android:id="@+id/tvOptionHint"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:textColor="#99FFFFFF"
-                android:textSize="13sp"
-                android:text="@string/player_hint_idle" />
+                android:textSize="15sp" />
 
             <Space
                 android:layout_width="0dp"
@@ -133,12 +197,12 @@
                 android:layout_weight="1" />
 
             <TextView
-                android:id="@+id/tvDuration"
+                android:id="@+id/tvOptionHint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="#A0A0A0"
-                android:textSize="15sp"
-                android:text="00:00" />
+                android:text="@string/player_hint_play_pause"
+                android:textColor="#B3FFFFFF"
+                android:textSize="13sp" />
         </LinearLayout>
     </LinearLayout>
 

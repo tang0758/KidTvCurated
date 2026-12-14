@@ -223,12 +223,45 @@ object Extras {
 
     fun kioskExitRemainingMs(): Long = remaining("kioskExitRt", "kioskExitUntil")
 
-    fun kioskExitActive(): Boolean = kioskExitRemainingMs() > 0L
+    /** 是否处于「不限时（手动/重启/重开 KidTV 恢复）」家长放行态 */
+    fun isKioskExitUnlimited(): Boolean {
+        val flag = p().getBoolean("kioskExitUnlimited", false)
+        if (!flag) return false
+        val grantedRt = p().getLong("kioskExitUnlimitedRt", 0L)
+        if (!KioskExitMath.isUnlimitedStillValid(true, grantedRt, SystemClock.elapsedRealtime())) {
+            clearKioskExit()
+            return false
+        }
+        return true
+    }
 
-    fun grantKioskExit(minutes: Int) =
+    /** 原始的不限时标记与开启时的单调时钟，供 KidApp.onActivityResumed 判定自动恢复 */
+    fun kioskExitUnlimitedFlag(): Boolean = p().getBoolean("kioskExitUnlimited", false)
+
+    fun kioskExitUnlimitedGrantedRt(): Long = p().getLong("kioskExitUnlimitedRt", 0L)
+
+    fun kioskExitActive(): Boolean = isKioskExitUnlimited() || kioskExitRemainingMs() > 0L
+
+    fun grantKioskExit(minutes: Int) {
+        p().edit().remove("kioskExitUnlimited").remove("kioskExitUnlimitedRt").apply()
         grant("kioskExitRt", "kioskExitUntil", minutes.coerceIn(1, 24 * 60))
+    }
 
-    fun clearKioskExit() = p().edit().remove("kioskExitUntil").remove("kioskExitRt").apply()
+    fun grantKioskExitUnlimited() {
+        p().edit()
+            .remove("kioskExitUntil")
+            .remove("kioskExitRt")
+            .putBoolean("kioskExitUnlimited", true)
+            .putLong("kioskExitUnlimitedRt", SystemClock.elapsedRealtime())
+            .apply()
+    }
+
+    fun clearKioskExit() = p().edit()
+        .remove("kioskExitUntil")
+        .remove("kioskExitRt")
+        .remove("kioskExitUnlimited")
+        .remove("kioskExitUnlimitedRt")
+        .apply()
 
     // ---------- 家长允许的应用入口 ----------
 

@@ -17,10 +17,19 @@ class SoftwareFirstSelector : MediaCodecSelector {
         requiresTunnelingDecoder: Boolean
     ): List<MediaCodecInfo> {
         val list = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
-        return list.sortedByDescending { isSoftware(it.name) }
+        val sw = list.filter { isSoftware(it.name) }
+        // ExoPlayer 拿到列表后还会按格式支持度重排；若仍保留已卡死的硬件解码器，
+        // 它会被重新排回首位，因此软解回退时只要存在软件解码器就直接只返回软件解码器。
+        return if (sw.isNotEmpty()) sw else list
     }
 
     companion object {
+        fun hasSoftwareDecoder(mimeType: String): Boolean = try {
+            MediaCodecUtil.getDecoderInfos(mimeType, false, false).any { isSoftware(it.name) }
+        } catch (_: Exception) {
+            false
+        }
+
         fun isSoftware(name: String): Boolean {
             val lower = name.lowercase()
             return lower.startsWith("c2.android.") ||
