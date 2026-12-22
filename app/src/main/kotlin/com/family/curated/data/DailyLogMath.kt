@@ -41,29 +41,32 @@ object DailyLogMath {
         val day: String,
         val words: List<CardEntry> = emptyList(),
         val hanzi: List<CardEntry> = emptyList(),
+        val pinyin: List<CardEntry> = emptyList(),
         val videos: List<VideoEntry> = emptyList(),
         val poems: List<CardEntry> = emptyList(),
         val arts: List<CardEntry> = emptyList(),
         val wordDone: Boolean = false,
         val hanziDone: Boolean = false,
+        val pinyinDone: Boolean = false,
         val videoDone: Boolean = false,
         val poemDone: Boolean = false,
         val watchMs: Long = 0L,
         val reviewed: Set<String> = emptySet()
     ) {
         val hasStudyActivity: Boolean
-            get() = words.isNotEmpty() || hanzi.isNotEmpty() || videos.isNotEmpty() ||
-                poems.isNotEmpty() || arts.isNotEmpty() || wordDone || hanziDone || videoDone || poemDone
+            get() = words.isNotEmpty() || hanzi.isNotEmpty() || pinyin.isNotEmpty() || videos.isNotEmpty() ||
+                poems.isNotEmpty() || arts.isNotEmpty() || wordDone || hanziDone || pinyinDone || videoDone || poemDone
     }
 
     /**
      * 每日状态口径：
-     *  - 四项必做（英语打卡 + 汉字打卡 + 古诗打卡 + 必看视频）全部完成 → COMPLETE（✅ 全部完成）
-     *  - 有任意学习记录（打过词/字/诗、看过必看视频、标过诗画或完成其中某项） → PARTIAL（🟡 部分完成）
+     *  - 启用必做项（英语打卡 + 汉字打卡 + [可选]拼音打卡 + 古诗打卡 + 必看视频）全部完成 → COMPLETE（✅ 全部完成）
+     *  - 有任意学习记录（打过词/字/拼音/诗、看过必看视频、标过诗画或完成其中某项） → PARTIAL（🟡 部分完成）
      *  - 没有任何学习动作 → NONE（⬜ 未学习）
      */
-    fun statusOf(rec: DayRecord): DayStatus = when {
-        rec.wordDone && rec.hanziDone && rec.videoDone && rec.poemDone -> DayStatus.COMPLETE
+    fun statusOf(rec: DayRecord, pinyinRequired: Boolean = false): DayStatus = when {
+        rec.wordDone && rec.hanziDone && rec.videoDone && rec.poemDone && (!pinyinRequired || rec.pinyinDone) ->
+            DayStatus.COMPLETE
         rec.hasStudyActivity -> DayStatus.PARTIAL
         else -> DayStatus.NONE
     }
@@ -140,11 +143,13 @@ object DailyLogMath {
             day = local.day,
             words = mergeCards(remote.words, local.words),
             hanzi = mergeCards(remote.hanzi, local.hanzi),
+            pinyin = mergeCards(remote.pinyin, local.pinyin),
             videos = mergeVideos(remote.videos, local.videos),
             poems = mergeCards(remote.poems, local.poems),
             arts = mergeCards(remote.arts, local.arts),
             wordDone = local.wordDone || remote.wordDone,
             hanziDone = local.hanziDone || remote.hanziDone,
+            pinyinDone = local.pinyinDone || remote.pinyinDone,
             videoDone = local.videoDone || remote.videoDone,
             poemDone = local.poemDone || remote.poemDone,
             watchMs = maxOf(local.watchMs, remote.watchMs),

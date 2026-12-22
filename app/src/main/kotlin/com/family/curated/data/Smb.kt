@@ -376,6 +376,84 @@ object Smb {
         }
     }
 
+    data class FileStat(val size: Long, val mtimeMs: Long)
+
+    sealed class RevalidateResult {
+        data class NotModified(val stat: FileStat) : RevalidateResult()
+        data class Updated(val bytes: ByteArray, val stat: FileStat) : RevalidateResult()
+    }
+
+    /**
+     * Check remote file size + mtime on a single isolated SMB connection, and only download bytes
+     * if they differ from [cachedSize] / [cachedMtimeMs]. Avoids extra round-trips while keeping
+     * card audio/image caches fresh automatically when files are overwritten on NAS.
+     */
+    fun readIfChangedIsolated(
+        cfg: NasConfig,
+        shareName: String,
+        file: String,
+        cachedSize: Long,
+        cachedMtimeMs: Long,
+        maxBytes: Int = 8 * 1024 * 1024,
+        timeoutMs: Long = 12_000
+    ): RevalidateResult {
+        val holder = AtomicReference<SMBClient?>(null)
+        val connHolder = AtomicReference<Connection?>(null)
+        return withDeadline("revalidate($file)", timeoutMs, onTimeout = {
+            try { connHolder.getAndSet(null)?.close() } catch (_: Exception) { }
+            try { holder.getAndSet(null)?.close() } catch (_: Exception) { }
+        }) {
+            val conf = SmbConfig.builder()
+                .withTimeout(timeoutMs / 2, TimeUnit.MILLISECONDS)
+                .withSoTimeout(timeoutMs / 2, TimeUnit.MILLISECONDS)
+                .withMultiProtocolNegotiate(true)
+                .build()
+            val c = SMBClient(conf)
+            holder.set(c)
+            val conn = c.connect(cfg.host, cfg.port)
+            connHolder.set(conn)
+            try {
+                val ac = AuthenticationContext(cfg.user, cfg.password.toCharArray(), null)
+                val sess = conn.authenticate(ac)
+                val sh = sess.connectShare(shareName) as DiskShare
+                sh.openFile(
+                    path(cfg, file),
+                    EnumSet.of(AccessMask.GENERIC_READ),
+                    null,
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_OPEN,
+                    null
+                ).use { f ->
+                    val info = f.fileInformation
+                    val remoteSize = info.standardInformation.endOfFile
+                    val remoteMtime = info.basicInformation.lastWriteTime.toEpochMillis()
+                    val stat = FileStat(remoteSize, remoteMtime)
+                    if (cachedSize > 0L && cachedMtimeMs > 0L &&
+                        remoteSize == cachedSize && remoteMtime == cachedMtimeMs
+                    ) {
+                        return@use RevalidateResult.NotModified(stat)
+                    }
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(64 * 1024)
+                    var off = 0L
+                    while (true) {
+                        val n = f.read(buf, off, 0, buf.size)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        off += n
+                        if (out.size() > maxBytes) break
+                    }
+                    RevalidateResult.Updated(out.toByteArray(), stat)
+                }
+            } finally {
+                connHolder.set(null)
+                holder.set(null)
+                try { conn.close() } catch (_: Exception) { }
+                try { c.close() } catch (_: Exception) { }
+            }
+        }
+    }
+
     /**
      * 用一条独立的临时连接读小文件（清单 json 这类）。
      *

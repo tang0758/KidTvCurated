@@ -150,45 +150,7 @@ object ArtImages {
         when {
             image.startsWith("asset:") ->
                 appCtx.assets.open("art/" + image.removePrefix("asset:")).use { it.readBytes() }
-            cfg != null -> {
-                val diskDir = File(appCtx.cacheDir, "card_images")
-                val hash = RemoteCommand.sha256Hex(image.toByteArray(Charsets.UTF_8)).take(24)
-                val diskFile = File(diskDir, "$hash.img")
-                if (diskFile.exists() && diskFile.length() > 0L) {
-                    diskFile.readBytes()
-                } else {
-                    val raw = image.removePrefix("smb:").trim()
-                    val colon = raw.indexOf(':')
-                    val explicitShare = if (colon > 0) raw.substring(0, colon).trim() else ""
-                    val relPath = (if (colon > 0) raw.substring(colon + 1) else raw).trimStart('/')
-                    val dataShare = Store.playlistShare ?: Store.DEFAULT_PLAYLIST_SHARE
-                    val sharesToTry = if (explicitShare.isNotEmpty()) {
-                        listOf(explicitShare)
-                    } else if (relPath.startsWith("curated/") || relPath.startsWith("data-sync/")) {
-                        listOf(dataShare, artShare.ifBlank { cfg.share }).distinct()
-                    } else {
-                        listOf(artShare.ifBlank { cfg.share }, dataShare).distinct()
-                    }
-                    var loaded: ByteArray? = null
-                    for (sh in sharesToTry) {
-                        if (sh.isBlank()) continue
-                        loaded = try {
-                            Smb.readAllIsolated(cfg, sh, relPath, 12_000)
-                        } catch (_: Exception) {
-                            null
-                        }
-                        if (loaded != null && loaded.isNotEmpty()) break
-                    }
-                    if (loaded != null && loaded.isNotEmpty() && loaded.size <= 8 * 1024 * 1024) {
-                        try {
-                            diskDir.mkdirs()
-                            diskFile.writeBytes(loaded)
-                        } catch (_: Exception) {
-                        }
-                    }
-                    loaded
-                }
-            }
+            cfg != null -> CardMediaCache.fetchImageBytes(appCtx, image, cfg, artShare)
             else -> null
         }
     } catch (_: Exception) {

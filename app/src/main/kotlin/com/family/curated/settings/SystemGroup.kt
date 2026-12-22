@@ -30,6 +30,7 @@ class SystemGroup(private val h: SettingsHost) : SettingsGroup {
         "remoteControl" to R.string.set_remote,
         "autoNext" to R.string.set_autonext,
         "report" to R.string.set_report,
+        "pinyinCheckIn" to R.string.set_pinyin_checkin,
         "eyeCare" to R.string.set_eyecare,
         "familyBoard" to R.string.set_family_board
     )
@@ -88,6 +89,15 @@ class SystemGroup(private val h: SettingsHost) : SettingsGroup {
                 else h.str(R.string.set_report_off),
                 onOff("report")
             ) { toggleFeature("report", h.str(R.string.set_report)) }
+        )
+        // RQ-016 每日拼音打卡：默认开，家长可随时在设置页或 8765 关闭
+        add(
+            Entry.Row(
+                h.str(R.string.set_pinyin_checkin),
+                if (Extras.feature("pinyinCheckIn")) h.str(R.string.set_pinyin_checkin_on)
+                else h.str(R.string.set_pinyin_checkin_off),
+                onOff("pinyinCheckIn")
+            ) { toggleFeature("pinyinCheckIn", h.str(R.string.set_pinyin_checkin)) }
         )
         // RQ-006 护眼模式：暖色防蓝光遮罩 + 柔暗亮度（播放页除外），支持全天 / 定时与三档强度
         add(

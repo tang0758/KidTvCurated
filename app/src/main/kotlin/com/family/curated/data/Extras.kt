@@ -866,4 +866,87 @@ object Extras {
             .remove("poem_done_$dayKey")
             .apply()
     }
+
+    // ---------- 每日拼音打卡（RQ-016 · 独立进度键，复用 lstage_/ldue_/ltag_ 艾宾浩斯记忆状态） ----------
+
+    fun pinyinStamps(): MutableSet<String> =
+        HashSet(p().getStringSet("pinyin_stamps", emptySet()) ?: emptySet())
+
+    fun markPinyinCheckIn(now: Long = ClockGuard.now()) {
+        val d = day(now)
+        val set = pinyinStamps()
+        if (set.add(d)) {
+            p().edit().putStringSet("pinyin_stamps", set).apply()
+        }
+    }
+
+    fun pinyinStreak(now: Long = ClockGuard.now()): Int =
+        WordCheckInMath.streak(pinyinStamps(), day(now))
+
+    fun pinyinQueue(dayKey: String = day()): List<String> {
+        val raw = p().getString("pinyin_queue_$dayKey", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun pinyinAnswered(dayKey: String = day()): MutableSet<String> =
+        HashSet(p().getStringSet("pinyin_done_$dayKey", emptySet()) ?: emptySet())
+
+    fun allPinyinDoneDays(): Map<String, Set<String>> {
+        val out = LinkedHashMap<String, Set<String>>()
+        p().all.forEach { (k, v) ->
+            if (k.startsWith("pinyin_done_") && v is Set<*>) {
+                val d = k.removePrefix("pinyin_done_")
+                if (StateMerge.isDayKey(d)) {
+                    out[d] = v.filterIsInstance<String>().toSet()
+                }
+            }
+        }
+        return out
+    }
+
+    fun markPinyinAnswered(cardId: String, dayKey: String = day()) {
+        val set = pinyinAnswered(dayKey)
+        if (set.add(cardId)) {
+            p().edit().putStringSet("pinyin_done_$dayKey", set).apply()
+        }
+    }
+
+    fun ensureTodayPinyinQueue(
+        allPinyin: List<LearningCard>,
+        dailyCount: Int = WordCheckInMath.DEFAULT_DAILY_PINYIN_COUNT,
+        dayKey: String = day()
+    ): List<String> {
+        val validIds = allPinyin.mapTo(HashSet()) { LearningMath.cardId(it) }
+        val existing = pinyinQueue(dayKey).filter { it in validIds }
+        if (existing.isNotEmpty()) return existing
+        val seed = ("pinyin_$dayKey").hashCode().toLong()
+        val picked = WordCheckInMath.pickDailyWords(
+            allPinyin, allWordMemories(), dayKey, dailyCount, seed, targetType = CardType.PINYIN
+        )
+        val ids = picked.map { LearningMath.cardId(it) }
+        if (ids.isNotEmpty()) {
+            p().edit().putString("pinyin_queue_$dayKey", ids.joinToString(",")).apply()
+        }
+        return ids
+    }
+
+    fun isPinyinDoneToday(
+        allPinyin: List<LearningCard>,
+        dailyCount: Int = WordCheckInMath.DEFAULT_DAILY_PINYIN_COUNT,
+        dayKey: String = day()
+    ): Boolean {
+        val q = ensureTodayPinyinQueue(allPinyin, dailyCount, dayKey)
+        return WordCheckInMath.isDone(q, pinyinAnswered(dayKey))
+    }
+
+    fun clearTodayPinyinCheckIn(dayKey: String = day()) {
+        val stamps = pinyinStamps()
+        stamps.remove(dayKey)
+        p().edit()
+            .putStringSet("pinyin_stamps", stamps)
+            .remove("pinyin_queue_$dayKey")
+            .remove("pinyin_done_$dayKey")
+            .apply()
+    }
 }

@@ -9,6 +9,7 @@ import kotlin.random.Random
 object WordCheckInMath {
 
     const val DEFAULT_DAILY_COUNT = 10
+    const val DEFAULT_DAILY_PINYIN_COUNT = 5
     const val DEFAULT_DAILY_POEM_COUNT = 1
     const val GRADUATE_STAGE = 4
 
@@ -260,7 +261,7 @@ object WordCheckInMath {
         return queueIds.all { it in answeredIds }
     }
 
-    /** 并列前置门禁判定：视频每日必看、每日英语打卡、每日汉字打卡与每日古诗打卡（启用项）必须同时完成 */
+    /** 并列前置门禁判定：视频每日必看、每日英语打卡、每日汉字打卡、每日拼音打卡与每日古诗打卡（启用项）必须同时完成 */
     fun canUnlockDailyGate(
         hasVideoGate: Boolean,
         videoGateDone: Boolean,
@@ -269,13 +270,16 @@ object WordCheckInMath {
         hanziCheckInEnabled: Boolean = false,
         hanziDoneToday: Boolean = true,
         poemCheckInEnabled: Boolean = false,
-        poemDoneToday: Boolean = true
+        poemDoneToday: Boolean = true,
+        pinyinCheckInEnabled: Boolean = false,
+        pinyinDoneToday: Boolean = true
     ): Boolean {
         val videoOk = !hasVideoGate || videoGateDone
         val wordOk = !wordCheckInEnabled || wordDoneToday
         val hanziOk = !hanziCheckInEnabled || hanziDoneToday
         val poemOk = !poemCheckInEnabled || poemDoneToday
-        return videoOk && wordOk && hanziOk && poemOk
+        val pinyinOk = !pinyinCheckInEnabled || pinyinDoneToday
+        return videoOk && wordOk && hanziOk && poemOk && pinyinOk
     }
 
     /** 计算单词打卡连续天数（与 Extras.streak 口径一致，仅使用纯日期字符串 yyyy-MM-dd） */

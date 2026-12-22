@@ -912,6 +912,7 @@ _CARD_TYPE_LABELS = {
     "word": "英语单词",
     "text": "汉字识字",
     "poem": "唐诗",
+    "pinyin": "拼音",
     "art": "名画",
 }
 
@@ -939,6 +940,7 @@ def compute_daily_log(
     daily_log_obj: dict | None,
     state_obj: dict | None = None,
     now_ms: int | None = None,
+    pinyin_enabled: bool = False,
 ) -> dict:
     """汇总每日学习记录（data:curated/daily_log.json + state.json 观看时长兜底）。"""
     now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
@@ -950,6 +952,11 @@ def compute_daily_log(
         raw_days = {}
     updated_at = int((daily_log_obj or {}).get("updatedAt") or 0)
     longs = (state_obj or {}).get("longs") or {}
+    raw_stamps = (state_obj or {}).get("stamps") or []
+    stamps_set = {
+        s.strip() for s in raw_stamps
+        if isinstance(s, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", s.strip())
+    }
 
     def _norm_cards(arr) -> list[dict]:
         out = []
@@ -988,21 +995,28 @@ def compute_daily_log(
         r = raw if isinstance(raw, dict) else {}
         words = _norm_cards(r.get("words"))
         hanzi = _norm_cards(r.get("hanzi"))
+        pinyin = _norm_cards(r.get("pinyin"))
         videos = _norm_videos(r.get("videos"))
         poems = _norm_cards(r.get("poems"))
         arts = _norm_cards(r.get("arts"))
         word_done = bool(r.get("wordDone"))
         hanzi_done = bool(r.get("hanziDone"))
+        pinyin_done = bool(r.get("pinyinDone"))
         video_done = bool(r.get("videoDone"))
         poem_done = bool(r.get("poemDone"))
         watch_ms = max(
             int(r.get("watchMs") or 0),
             int(longs.get(f"watch_{day_key}") or 0),
         )
+        ext_watch_ms = min(watch_ms, max(0, int(longs.get(f"ext_{day_key}") or 0)))
+        video_count = max(len(videos), int(longs.get(f"vids_{day_key}") or 0))
+        stamped = day_key in stamps_set
         has_activity = bool(
-            words or hanzi or videos or poems or arts or word_done or hanzi_done or video_done or poem_done
+            words or hanzi or pinyin or videos or poems or arts
+            or word_done or hanzi_done or pinyin_done or video_done or poem_done
         )
-        if word_done and hanzi_done and video_done and poem_done:
+        need_pinyin = pinyin_enabled and (day_key == today_str or bool(pinyin) or pinyin_done)
+        if word_done and hanzi_done and video_done and poem_done and (not need_pinyin or pinyin_done):
             status = "complete"
         elif has_activity:
             status = "partial"
@@ -1013,27 +1027,36 @@ def compute_daily_log(
             "status": status,
             "words": words,
             "hanzi": hanzi,
+            "pinyin": pinyin,
             "videos": videos,
             "poems": poems,
             "arts": arts,
             "wordDone": word_done,
             "hanziDone": hanzi_done,
+            "pinyinDone": pinyin_done,
             "videoDone": video_done,
             "poemDone": poem_done,
+            "stamped": stamped,
+            "videoCount": video_count,
             "watchMs": watch_ms,
             "watchMin": int(watch_ms // 60000),
+            "extWatchMs": ext_watch_ms,
+            "extWatchMin": int(ext_watch_ms // 60000),
         }
 
     days_map: dict[str, dict] = {}
     for d, raw in raw_days.items():
         if isinstance(d, str) and len(d) == 10:
             days_map[d] = _build_day(d, raw)
-    # 同步补充 state.json 中有看片时长但无学习记录的日期，方便日历里也能看到看片分钟数
+    # 同步补充 state.json 中有看片时长或打卡印章但无学习记录的日期
     for k in longs.keys():
         if isinstance(k, str) and k.startswith("watch_") and len(k) == 16:
             d = k[6:]
             if d not in days_map:
                 days_map[d] = _build_day(d, None)
+    for d in stamps_set:
+        if d not in days_map:
+            days_map[d] = _build_day(d, None)
 
     recent30 = []
     c_cnt = p_cnt = n_cnt = 0
@@ -1049,11 +1072,46 @@ def compute_daily_log(
         else:
             n_cnt += 1
 
+    def _calc_streak(day_set: set[str]) -> int:
+        if not day_set:
+            return 0
+        cur = today_date if today_str in day_set else (today_date - datetime.timedelta(days=1))
+        n = 0
+        while cur.strftime("%Y-%m-%d") in day_set:
+            n += 1
+            cur -= datetime.timedelta(days=1)
+        return n
+
+    def _calc_best_streak(day_set: set[str]) -> int:
+        parsed = []
+        for s in sorted(day_set):
+            try:
+                parsed.append(datetime.date.fromisoformat(s))
+            except ValueError:
+                pass
+        if not parsed:
+            return 0
+        best = cur = 1
+        for i in range(1, len(parsed)):
+            cur = cur + 1 if (parsed[i] - parsed[i - 1]).days == 1 else 1
+            if cur > best:
+                best = cur
+        return best
+
+    complete_days = {d for d, rec in days_map.items() if rec["status"] == "complete"}
     return {
         "today": today_str,
         "updatedAt": updated_at,
         "updatedAtText": _fmt_ts_ms(updated_at),
         "stats30": {"complete": c_cnt, "partial": p_cnt, "none": n_cnt},
+        "studyStreakDays": _calc_streak(complete_days),
+        "checkInWall": {
+            "totalDays": len(stamps_set),
+            "streakDays": _calc_streak(stamps_set),
+            "bestStreakDays": _calc_best_streak(stamps_set),
+            "todayStamped": today_str in stamps_set,
+            "recentStamps": sorted(stamps_set)[-30:],
+        },
         "recent30": recent30,
         "days": days_map,
     }
@@ -1081,12 +1139,18 @@ def compute_learning_report(
     ]
 
     custom_words = [c for c in custom if str(c.get("type") or "") == "word"]
+    custom_pinyin = [c for c in custom if str(c.get("type") or "") == "pinyin"]
+    pinyin_enabled = bool(((tv_obj or {}).get("features") or {}).get("pinyinCheckIn", False))
     pools = [
         ("word", custom_words if custom_words else online_words),
         ("text", [c for c in custom if str(c.get("type") or "") == "text"]),
+    ]
+    if custom_pinyin:
+        pools.append(("pinyin", custom_pinyin))
+    pools.extend([
         ("poem", [c for c in custom if str(c.get("type") or "") == "poem"]),
         ("art", [c for c in custom if str(c.get("type") or "") == "art"]),
-    ]
+    ])
 
     longs = (state_obj or {}).get("longs") or {}
     saved_at = int((state_obj or {}).get("savedAt") or 0)
@@ -1175,7 +1239,7 @@ def compute_learning_report(
         "weakItems": weak_items,
         "recentMastered": recent_mastered,
         "items": all_items,
-        "dailyLog": compute_daily_log(daily_log_obj, state_obj, now_ms),
+        "dailyLog": compute_daily_log(daily_log_obj, state_obj, now_ms, pinyin_enabled=pinyin_enabled),
     }
 
 

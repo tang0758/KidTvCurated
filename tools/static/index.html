@@ -410,6 +410,8 @@ function normalize(d){
   if (F.autoNext === undefined) F.autoNext = false;
   // Wave 3：周报只读、不改行为，默认开；关掉只是把设置页顶部的入口收起来
   if (F.report === undefined) F.report = true;
+  // RQ-016：每日拼音打卡默认开启，关闭后隐藏首页入口且不计入门禁
+  if (F.pinyinCheckIn === undefined) F.pinyinCheckIn = true;
   // RQ-006：护眼模式默认关闭，开启后在浏览/学习页叠加暖色防蓝光滤镜与柔暗亮度
   if (F.eyeCare === undefined) F.eyeCare = false;
   if (!d.eyeCare || typeof d.eyeCare !== "object") d.eyeCare = {};
@@ -897,6 +899,7 @@ function renderRules(){
     chk("features.remoteControl", "远程控制：允许手机通过 8765 远程锁屏 / 加时 / 暂停（每 15 秒内存轮询，不碰硬盘）", F.remoteControl === true) +
     chk("features.autoNext", "自动连播：剧集页点开后，一集播完 5 秒倒计时接着播下一集", F.autoNext === true) +
     chk("features.report", "本周报告：家长控制页顶部显示「本周报告」入口", F.report !== false) +
+    chk("features.pinyinCheckIn", "每日拼音打卡：首页显示一年级标准拼音打卡并纳入每日门禁（每天 5 个）", F.pinyinCheckIn !== false) +
     chk("features.eyeCare", "护眼模式：首页与选集/打卡/报告叠加暖色防蓝光滤镜与柔暗亮度（播放页保持原色）", F.eyeCare === true) +
     '<div class="grid" style="margin:8px 0 10px 26px">' +
       '<label>护眼生效方式<select data-bind="eyeCare.scheduleMode">' +
@@ -1243,8 +1246,8 @@ function renderStudyReport(){
 
   function renderDayDetailHtml(dayKey){
     const rec = (dlog.days && dlog.days[dayKey]) || {
-      day:dayKey, status:"none", words:[], hanzi:[], videos:[], poems:[], arts:[],
-      wordDone:false, hanziDone:false, videoDone:false, watchMs:0, watchMin:0
+      day:dayKey, status:"none", words:[], hanzi:[], pinyin:[], videos:[], poems:[], arts:[],
+      wordDone:false, hanziDone:false, pinyinDone:false, videoDone:false, poemDone:false, watchMs:0, watchMin:0
     };
     const sm = stMeta[rec.status] || stMeta.none;
     let d = '<div style="background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:14px">' +
@@ -1282,6 +1285,7 @@ function renderStudyReport(){
       '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">📺 必看视频（' + rec.videos.length + ' 个' + (rec.videoDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.videos, "video") + '</div>' +
       '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">🔤 英语打卡（' + rec.words.length + ' 词' + (rec.wordDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.words, "card") + '</div>' +
       '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">✍️ 汉字打卡（' + rec.hanzi.length + ' 字' + (rec.hanziDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.hanzi, "card") + '</div>' +
+      ((rec.pinyin && rec.pinyin.length) || rec.pinyinDone ? ('<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">🗣️ 拼音打卡（' + (rec.pinyin ? rec.pinyin.length : 0) + ' 个' + (rec.pinyinDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.pinyin, "card") + '</div>') : '') +
       '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">📜 古诗打卡（' + (rec.poems ? rec.poems.length : 0) + ' 首' + (rec.poemDone ? ' · ✅已完成' : '') + '）</div>' + chips(rec.poems, "card") + '</div>';
     if (rec.arts && rec.arts.length){
       d += '<div><div style="font-size:13px;font-weight:600;margin-bottom:4px">🎨 名画（锁屏学习角）</div>' + chips(rec.arts, "card") + '</div>';
@@ -1339,7 +1343,7 @@ function renderStudyReport(){
     h += '<div data-act="repDay" data-day="' + r.day + '" style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer;background:' + (sel ? '#eef1ff' : '#f8fafc') + ';border:1px solid ' + (sel ? '#4f6bed' : 'var(--line)') + ';font-size:13px">' +
       '<b style="min-width:88px">' + esc(r.day) + '</b>' +
       '<span style="color:' + sm.color + ';min-width:86px;font-weight:600">' + sm.label + '</span>' +
-      '<span style="color:var(--muted);flex:1">' + (r.status === "none" ? (r.watchMin > 0 ? ('无学习 · 看片 ' + r.watchMin + ' 分钟') : '无学习 · 未看片') : ('英 ' + r.words.length + ' · 汉 ' + r.hanzi.length + ' · 诗 ' + (r.poems ? r.poems.length : 0) + ' · 必看 ' + r.videos.length + ' · 看片 ' + r.watchMin + ' 分')) + '</span>' +
+      '<span style="color:var(--muted);flex:1">' + (r.status === "none" ? (r.watchMin > 0 ? ('无学习 · 看片 ' + r.watchMin + ' 分钟') : '无学习 · 未看片') : ('英 ' + r.words.length + ' · 汉 ' + r.hanzi.length + ((r.pinyin && r.pinyin.length) || r.pinyinDone ? (' · 拼 ' + (r.pinyin ? r.pinyin.length : 0)) : '') + ' · 诗 ' + (r.poems ? r.poems.length : 0) + ' · 必看 ' + r.videos.length + ' · 看片 ' + r.watchMin + ' 分')) + '</span>' +
     '</div>';
   });
   h += '</div></details></div>';
@@ -1353,7 +1357,7 @@ function renderStudyReport(){
     '</div>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:14px">';
 
-  const icons = {word:"🔤", text:"✍️", poem:"📜", art:"🎨"};
+  const icons = {word:"🔤", text:"✍️", pinyin:"🗣️", poem:"📜", art:"🎨"};
   byType.forEach(t => {
     h += '<div style="background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:10px;padding:12px">' +
       '<div style="display:flex;justify-content:space-between;align-items:center">' +
@@ -1420,7 +1424,7 @@ function renderStudyReport(){
     return true;
   });
 
-  const typeBtns = [["all","全部"],["word","英语"],["text","汉字"],["poem","唐诗"],["art","名画"]];
+  const typeBtns = [["all","全部"],["word","英语"],["text","汉字"],["pinyin","拼音"],["poem","唐诗"],["art","名画"]];
   const stBtns = [["all","全部状态"],["weak","薄弱/待复习"],["mastered","已认识"],["unmarked","未学"]];
   h += '<div class="card"><h3>全部卡片明细 <span class="sub">共匹配 ' + filtered.length + ' / ' + items.length + ' 项</span></h3>' +
     '<div class="toolbar" style="margin-bottom:10px;gap:6px;flex-wrap:wrap">' +

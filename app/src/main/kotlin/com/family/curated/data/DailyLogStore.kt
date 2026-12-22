@@ -79,9 +79,11 @@ object DailyLogStore {
         val (allWords, dailyCount) = LearningLibrary.loadOnlineWords(Store.cachedLearningJson)
         val learning = Extras.learning()
         val allHanzi = LearningLibrary.loadHanziCards(learning)
+        val allPinyin = LearningLibrary.loadPinyinCards(learning)
         val allPoems = LearningLibrary.loadPoemCards(learning)
         val wordById = allWords.associateBy { LearningMath.cardId(it) }
         val hanziById = allHanzi.associateBy { LearningMath.cardId(it) }
+        val pinyinById = allPinyin.associateBy { LearningMath.cardId(it) }
         val poemById = allPoems.associateBy { LearningMath.cardId(it) }
 
         fun inferOutcome(cid: String): String {
@@ -95,21 +97,26 @@ object DailyLogStore {
 
         val wordDoneDays = Extras.allWordDoneDays()
         val hanziDoneDays = Extras.allHanziDoneDays()
+        val pinyinDoneDays = Extras.allPinyinDoneDays()
         val poemDoneDays = Extras.allPoemDoneDays()
         val wordStamps = Extras.wordStamps()
         val hanziStamps = Extras.hanziStamps()
+        val pinyinStamps = Extras.pinyinStamps()
         val poemStamps = Extras.poemStamps()
         val videoStamps = Extras.stamps()
         val todayWordDone = allWords.isNotEmpty() && Extras.isWordDoneToday(allWords, dailyCount, todayDay)
         val todayHanziDone = allHanzi.isNotEmpty() && Extras.isHanziDoneToday(allHanzi, WordCheckInMath.DEFAULT_DAILY_COUNT, todayDay)
+        val todayPinyinDone = allPinyin.isNotEmpty() && Extras.isPinyinDoneToday(allPinyin, WordCheckInMath.DEFAULT_DAILY_PINYIN_COUNT, todayDay)
         val todayPoemDone = allPoems.isNotEmpty() && Extras.isPoemDoneToday(allPoems, WordCheckInMath.DEFAULT_DAILY_POEM_COUNT, todayDay)
 
         val candidateDays = LinkedHashSet<String>()
         candidateDays.addAll(wordDoneDays.keys)
         candidateDays.addAll(hanziDoneDays.keys)
+        candidateDays.addAll(pinyinDoneDays.keys)
         candidateDays.addAll(poemDoneDays.keys)
         candidateDays.addAll(wordStamps)
         candidateDays.addAll(hanziStamps)
+        candidateDays.addAll(pinyinStamps)
         candidateDays.addAll(poemStamps)
         candidateDays.addAll(videoStamps)
         if (StateMerge.isDayKey(todayDay)) candidateDays.add(todayDay)
@@ -147,6 +154,19 @@ object DailyLogStore {
                     cur = cur.copy(hanzi = hList)
                 }
 
+                // 补齐拼音打卡明细
+                val existingPinyinIds = cur.pinyin.mapTo(HashSet()) { it.id }
+                val pyIds = pinyinDoneDays[d].orEmpty()
+                if (pyIds.isNotEmpty()) {
+                    var pyList = cur.pinyin
+                    for (cid in pyIds) {
+                        if (cid in existingPinyinIds) continue
+                        val title = pinyinById[cid]?.title ?: cid.removePrefix("py_")
+                        pyList = DailyLogMath.upsertCard(pyList, DailyLogMath.CardEntry(cid, title, inferOutcome(cid)))
+                    }
+                    cur = cur.copy(pinyin = pyList)
+                }
+
                 // 补齐古诗打卡明细
                 val existingPoemIds = cur.poems.mapTo(HashSet()) { it.id }
                 val pIds = poemDoneDays[d].orEmpty()
@@ -162,11 +182,19 @@ object DailyLogStore {
 
                 val wDone = cur.wordDone || (d in wordStamps) || (d == todayDay && todayWordDone)
                 val hDone = cur.hanziDone || (d in hanziStamps) || (d == todayDay && todayHanziDone)
+                val pyDone = cur.pinyinDone || (d in pinyinStamps) || (d == todayDay && todayPinyinDone)
                 val pDone = cur.poemDone || (d in poemStamps) || (d == todayDay && todayPoemDone)
                 val vDone = cur.videoDone || (d in videoStamps)
                 val localWatch = Extras.watchMsOn(d)
                 val watchMs = if (localWatch - orig.watchMs >= WATCH_DIFF_THRESHOLD_MS) localWatch else orig.watchMs
-                cur = cur.copy(wordDone = wDone, hanziDone = hDone, videoDone = vDone, poemDone = pDone, watchMs = watchMs)
+                cur = cur.copy(
+                    wordDone = wDone,
+                    hanziDone = hDone,
+                    pinyinDone = pyDone,
+                    videoDone = vDone,
+                    poemDone = pDone,
+                    watchMs = watchMs
+                )
 
                 if (cur != orig && (cur.hasStudyActivity || cur.watchMs > 0L)) {
                     cache[d] = cur
@@ -271,6 +299,32 @@ object DailyLogStore {
         }
     }
 
+    fun recordPinyinAnswer(
+        dayKey: String,
+        cardId: String,
+        title: String,
+        action: WordCheckInMath.Action
+    ) {
+        val outcome = DailyLogMath.outcomeFromAction(action)
+        mutateDay(dayKey, urgent = false) { cur ->
+            val nextReviewed = if (action == WordCheckInMath.Action.UNKNOWN) cur.reviewed - cardId else cur.reviewed
+            cur.copy(
+                pinyin = DailyLogMath.upsertCard(cur.pinyin, DailyLogMath.CardEntry(cardId, title, outcome)),
+                watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey)),
+                reviewed = nextReviewed
+            )
+        }
+    }
+
+    fun recordPinyinDone(dayKey: String) {
+        mutateDay(dayKey, urgent = true) { cur ->
+            cur.copy(
+                pinyinDone = true,
+                watchMs = maxOf(cur.watchMs, Extras.watchMsOn(dayKey))
+            )
+        }
+    }
+
     fun recordPoemAnswer(
         dayKey: String,
         cardId: String,
@@ -305,6 +359,7 @@ object DailyLogStore {
                 if (cardId in cur.reviewed) continue
                 val hasUnknown = cur.words.any { it.id == cardId && it.outcome == DailyLogMath.OUTCOME_UNKNOWN } ||
                     cur.hanzi.any { it.id == cardId && it.outcome == DailyLogMath.OUTCOME_UNKNOWN } ||
+                    cur.pinyin.any { it.id == cardId && it.outcome == DailyLogMath.OUTCOME_UNKNOWN } ||
                     cur.poems.any {
                         it.id == cardId && (it.outcome == DailyLogMath.OUTCOME_UNKNOWN || it.outcome == DailyLogMath.OUTCOME_LEARNING)
                     }
@@ -533,11 +588,13 @@ object DailyLogStore {
             val obj = JSONObject()
             obj.put("words", encodeCards(rec.words))
             obj.put("hanzi", encodeCards(rec.hanzi))
+            obj.put("pinyin", encodeCards(rec.pinyin))
             obj.put("videos", encodeVideos(rec.videos))
             obj.put("poems", encodeCards(rec.poems))
             obj.put("arts", encodeCards(rec.arts))
             obj.put("wordDone", rec.wordDone)
             obj.put("hanziDone", rec.hanziDone)
+            obj.put("pinyinDone", rec.pinyinDone)
             obj.put("videoDone", rec.videoDone)
             obj.put("poemDone", rec.poemDone)
             obj.put("watchMs", rec.watchMs)
@@ -579,11 +636,13 @@ object DailyLogStore {
                 day = d,
                 words = decodeCards(obj.optJSONArray("words")),
                 hanzi = decodeCards(obj.optJSONArray("hanzi")),
+                pinyin = decodeCards(obj.optJSONArray("pinyin")),
                 videos = decodeVideos(obj.optJSONArray("videos")),
                 poems = decodeCards(obj.optJSONArray("poems")),
                 arts = decodeCards(obj.optJSONArray("arts")),
                 wordDone = obj.optBoolean("wordDone", false),
                 hanziDone = obj.optBoolean("hanziDone", false),
+                pinyinDone = obj.optBoolean("pinyinDone", false),
                 videoDone = obj.optBoolean("videoDone", false),
                 poemDone = obj.optBoolean("poemDone", false),
                 watchMs = obj.optLong("watchMs", 0L).coerceAtLeast(0L),

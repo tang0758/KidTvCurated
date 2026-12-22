@@ -54,7 +54,7 @@
           "type": "array",
           "default": ["poem", "word", "art", "text"],
           "description": "出哪些类、按什么顺序交错轮播；写子集就只出这几类，自定义卡片的类型会自动补进来",
-          "items": { "enum": ["poem", "word", "art", "text"] }
+          "items": { "enum": ["poem", "word", "art", "text", "pinyin"] }
         },
         "useBuiltin": { "type": "boolean", "default": true, "description": "是否启用 APK 内置的唐诗 / 单词 / 名画 / 识字题库" },
         "artFolder": { "type": "string", "description": "可选：NAS 上的名画图片目录，按文件名顺序覆盖内置图片" },
@@ -136,6 +136,7 @@
         "remainingNotice": { "type": "boolean", "default": true, "description": "播放页右上角显示剩余时间，剩 5 分钟 / 1 分钟各提示一次；外部应用放行结束前 2 分钟提示" },
         "remoteControl": { "type": "boolean", "default": false, "description": "每 15 秒读同目录的 control.json，执行立即锁屏 / 加时 / 暂停，并写 control.ack.json 回执" },
         "report": { "type": "boolean", "default": true, "description": "家长控制页顶部显示「本周报告」入口（电视端只读周报：7 天时长条形图含第三方应用分段、打卡、反复看、看到一半）" },
+        "pinyinCheckIn": { "type": "boolean", "default": true, "description": "开启首页「每日拼音打卡」入口并纳入每日并列门禁（RQ-016，优先读取 learning.custom 拼音卡，兜底内置 63 项一年级标准拼音，每日 5 个）" },
         "eyeCare": { "type": "boolean", "default": false, "description": "开启首页及学习/报告界面暖色防蓝光遮罩与柔暗窗口亮度（播放页保持原色）" },
         "familyBoard": { "type": "boolean", "default": false, "description": "开启首页「家庭看板」入口、置顶公告条与锁屏只读家庭摘要卡（RQ-009）" }
       }
@@ -173,7 +174,7 @@
       "description": "一张学习卡片，字段含义随 type 变化。也兼容旧简写 text / body / author / meaning",
       "required": ["type", "title"],
       "properties": {
-        "type": { "enum": ["poem", "word", "art", "text"], "description": "唐诗 / 英语单词 / 名画 / 识字与短句" },
+        "type": { "enum": ["poem", "word", "art", "text", "pinyin"], "description": "唐诗 / 英语单词 / 名画 / 识字与短句 / 拼音" },
         "title": { "type": "string", "description": "诗名 / 单词 / 画名 / 要认的大字" },
         "sub": { "type": "string", "description": "作者 / 音标 / 画家年代 / 拼音" },
         "lines": { "type": "array", "items": { "type": "string" }, "description": "逐行诗句 / 例句 / 组词" },

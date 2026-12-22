@@ -331,6 +331,12 @@ class MainActivity : AppCompatActivity() {
                         .putExtra(WordCheckInActivity.EXTRA_MODE, WordCheckInActivity.MODE_HANZI)
                 )
             },
+            onPinyinCheckInClick = {
+                startActivity(
+                    Intent(this, WordCheckInActivity::class.java)
+                        .putExtra(WordCheckInActivity.EXTRA_MODE, WordCheckInActivity.MODE_PINYIN)
+                )
+            },
             onPoemCheckInClick = {
                 startActivity(Intent(this, PoemCheckInActivity::class.java))
             },
@@ -358,6 +364,7 @@ class MainActivity : AppCompatActivity() {
         if (wordVh != null) {
             if (!a.wordDoneToday() && wordVh.wordCard.requestFocus()) return
             if (!a.hanziDoneToday() && wordVh.hanziCard.requestFocus()) return
+            if (a.pinyinEnabled() && !a.pinyinDoneToday() && wordVh.pinyinCard.requestFocus()) return
         }
         for (i in 0 until a.itemCount) {
             val vh = b.rvSections.findViewHolderForAdapterPosition(i) as? SectionsAdapter.SectionVH ?: continue
@@ -413,16 +420,19 @@ class MainActivity : AppCompatActivity() {
         val videoDoneCount = (total - left).coerceAtLeast(0)
         val (wordDoneCount, wordTotal) = a.wordProgressToday()
         val (hanziDoneCount, hanziTotal) = a.hanziProgressToday()
+        val (pinyinDoneCount, pinyinTotal) = a.pinyinProgressToday()
         val (poemDoneCount, poemTotal) = a.poemProgressToday()
 
         val videoAllDone = total > 0 && left == 0
         val wordAllDone = wordTotal > 0 && wordDoneCount >= wordTotal
         val hanziAllDone = hanziTotal > 0 && hanziDoneCount >= hanziTotal
+        val pinyinAllDone = pinyinTotal > 0 && pinyinDoneCount >= pinyinTotal
         val poemAllDone = poemTotal > 0 && poemDoneCount >= poemTotal
         val allDailyDone = (total == 0 || videoAllDone) && (wordTotal == 0 || wordAllDone) &&
-            (hanziTotal == 0 || hanziAllDone) && (poemTotal == 0 || poemAllDone)
+            (hanziTotal == 0 || hanziAllDone) && (pinyinTotal == 0 || pinyinAllDone) &&
+            (poemTotal == 0 || poemAllDone)
 
-        b.tvGreeting.text = if (allDailyDone && (total > 0 || wordTotal > 0 || hanziTotal > 0 || poemTotal > 0)) {
+        b.tvGreeting.text = if (allDailyDone && (total > 0 || wordTotal > 0 || hanziTotal > 0 || pinyinTotal > 0 || poemTotal > 0)) {
             listOf(
                 "今天的都做完啦", "太棒了，全部完成", "今天也坚持住了",
                 "盖章成功，去领勋章", "做得好，可以去挑片啦"
@@ -473,6 +483,21 @@ class MainActivity : AppCompatActivity() {
             b.tvStatHanzi.setTextColor(c)
         } else {
             b.chipHanzi.visibility = View.GONE
+        }
+
+        // 今日状态摘要条：拼音打卡
+        if (pinyinTotal > 0) {
+            val c = if (pinyinAllDone) getColor(R.color.done_green) else android.graphics.Color.parseColor("#5EEAD4")
+            b.chipPinyin.visibility = View.VISIBLE
+            b.icPinyin.setTextColor(c)
+            b.icPinyin.backgroundTintList = android.content.res.ColorStateList.valueOf(c)
+            b.tvStatPinyin.text = getString(
+                if (pinyinAllDone) R.string.home_stat_ratio_done else R.string.home_stat_ratio,
+                pinyinDoneCount, pinyinTotal
+            )
+            b.tvStatPinyin.setTextColor(c)
+        } else {
+            b.chipPinyin.visibility = View.GONE
         }
 
         // 今日状态摘要条：古诗打卡
@@ -805,6 +830,8 @@ class MainActivity : AppCompatActivity() {
             "家长控制（时段 / 上限 / 密码）" to { openSettings() },
             "重新读取清单" to {
                 com.family.curated.data.Smb.reset()
+                com.family.curated.data.Covers.clear()
+                com.family.curated.data.CardMediaCache.clearAll(this)
                 loadPlaylist()
             },
             "选择允许显示的应用" to { showAppPicker() },

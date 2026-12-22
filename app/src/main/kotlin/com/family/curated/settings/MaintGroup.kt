@@ -4,6 +4,7 @@ import android.content.Intent
 import com.family.curated.LockActivity
 import com.family.curated.ParentTools
 import com.family.curated.R
+import com.family.curated.data.CardMediaCache
 import com.family.curated.data.Covers
 import com.family.curated.data.Diag
 import com.family.curated.data.Extras
@@ -49,6 +50,7 @@ class MaintGroup(private val h: SettingsHost) : SettingsGroup {
                     Store.clearTodayRecursive()
                     Extras.clearTodayWordCheckIn()
                     Extras.clearTodayHanziCheckIn()
+                    Extras.clearTodayPinyinCheckIn()
                     Extras.clearTodayPoemCheckIn()
                     h.toast(h.str(R.string.set_reset_today_done))
                     h.refresh()
@@ -267,6 +269,8 @@ class MaintGroup(private val h: SettingsHost) : SettingsGroup {
         if (!h.beginTask(h.str(R.string.set_reloading))) return
         Thread {
             Smb.reset()
+            Covers.clear()
+            CardMediaCache.clearAll(h.act)
             val res = Repo.load()
             val ok = res.error == null
             PlaylistSync.applyToLocal(res.playlist)

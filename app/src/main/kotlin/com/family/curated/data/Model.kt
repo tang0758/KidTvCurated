@@ -112,6 +112,7 @@ data class Features(val on: Map<String, Boolean> = emptyMap()) {
     val kioskPullback: Boolean get() = value("kioskPullback")
     val eyeCare: Boolean get() = value("eyeCare")
     val familyBoard: Boolean get() = value("familyBoard")
+    val pinyinCheckIn: Boolean get() = value("pinyinCheckIn")
 
     fun value(name: String): Boolean = on[name] ?: defaultOf(name)
 
@@ -135,7 +136,8 @@ data class Features(val on: Map<String, Boolean> = emptyMap()) {
             "report" to true,
             "kioskPullback" to true,  // 儿童锁「被切走后拉回」，老行为，默认开
             "eyeCare" to false,       // RQ-006 护眼模式：新功能，默认关，由家长在设置或 8765 开启
-            "familyBoard" to false    // RQ-009 家庭公告板与待办：新功能，默认关，配置公网服务后开启
+            "familyBoard" to false,   // RQ-009 家庭公告板与待办：新功能，默认关，配置公网服务后开启
+            "pinyinCheckIn" to true   // RQ-016 每日拼音打卡：默认开，支持家长在设置页或 8765 随时开关
         )
 
         fun defaultOf(name: String): Boolean = DEFAULTS[name] ?: false

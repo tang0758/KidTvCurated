@@ -3,18 +3,25 @@ package com.family.curated
 import android.app.AlertDialog
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.AudioAttributes as Media3AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import com.family.curated.data.CardMastery
+import com.family.curated.data.CardMediaCache
 import com.family.curated.data.CardType
+import com.family.curated.data.CheckInListenGateMath
 import com.family.curated.data.ClockGuard
 import com.family.curated.data.DailyLogStore
 import com.family.curated.data.Extras
@@ -48,9 +55,24 @@ class PoemCheckInActivity : AppCompatActivity() {
     private var currentPoem: LearningCard? = null
     private var isExtraPractice = false
 
-    private var mediaPlayer: MediaPlayer? = null
+    private val heardReadPoemIds = HashSet<String>()
+    private val heardStoryPoemIds = HashSet<String>()
+    private var listenGate = CheckInListenGateMath.initialState(isPoem = true, hasStoryAudio = false)
+
+    private var exoPlayer: ExoPlayer? = null
+    private var audioReqSeq = 0
+    private var activePlaySeq = 0
+    private var activePlayCardId: String = ""
+    private var activePlaySlot: CheckInListenGateMath.AudioSlot = CheckInListenGateMath.AudioSlot.READ
+    private var activeFallbackText: String = ""
+    private var activeTtsUtteranceId: String? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsInitFailed = false
+    private var pendingSpeakText: String? = null
+    private var pendingSpeakSeq = 0
+    private var pendingSpeakCardId: String = ""
+    private var pendingSpeakSlot: CheckInListenGateMath.AudioSlot = CheckInListenGateMath.AudioSlot.READ
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,11 +84,24 @@ class PoemCheckInActivity : AppCompatActivity() {
 
         initTts()
 
-        b.btnPoemRead.setOnClickListener { currentPoem?.let { playAudioOrTts(it.audio, buildSpeakText(it)) } }
+        b.btnPoemRead.setOnClickListener {
+            currentPoem?.let {
+                playAudioOrTts(it, it.audio, buildSpeakText(it), CheckInListenGateMath.AudioSlot.READ)
+            }
+        }
         b.btnPoemStory.setOnClickListener { playStory() }
-        b.btnPoemKnow.setOnClickListener { answerCurrent(WordCheckInMath.Action.KNOW) }
-        b.btnPoemUnknown.setOnClickListener { answerCurrent(WordCheckInMath.Action.UNKNOWN) }
-        b.btnPoemGraduate.setOnClickListener { confirmGraduate() }
+        b.btnPoemKnow.setOnClickListener {
+            if (!ensureCanAnswer()) return@setOnClickListener
+            answerCurrent(WordCheckInMath.Action.KNOW)
+        }
+        b.btnPoemUnknown.setOnClickListener {
+            if (!ensureCanAnswer()) return@setOnClickListener
+            answerCurrent(WordCheckInMath.Action.UNKNOWN)
+        }
+        b.btnPoemGraduate.setOnClickListener {
+            if (!ensureCanAnswer()) return@setOnClickListener
+            confirmGraduate()
+        }
         b.btnPoemSummaryDone.setOnClickListener { finish() }
         b.btnPoemSummaryMore.setOnClickListener { loadNextExtraPoem() }
 
@@ -96,8 +131,50 @@ class PoemCheckInActivity : AppCompatActivity() {
             if (status == TextToSpeech.SUCCESS) {
                 val res = tts?.setLanguage(Locale.CHINA) ?: TextToSpeech.LANG_MISSING_DATA
                 ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
+                if (ttsReady) {
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) {
+                            runOnUiThread { onTtsFinished(utteranceId) }
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            runOnUiThread { onTtsFinished(utteranceId) }
+                        }
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            runOnUiThread { onTtsFinished(utteranceId) }
+                        }
+                    })
+                    val pText = pendingSpeakText
+                    val pSeq = pendingSpeakSeq
+                    val pCardId = pendingSpeakCardId
+                    val pSlot = pendingSpeakSlot
+                    clearPendingSpeak()
+                    if (!pText.isNullOrBlank() && !isFinishing && !isDestroyed) {
+                        runOnUiThread {
+                            if (pSeq == audioReqSeq) {
+                                speakTts(pText, pSeq, pCardId, pSlot)
+                            }
+                        }
+                    }
+                    return@TextToSpeech
+                }
+            }
+            ttsInitFailed = true
+            val pSeq = pendingSpeakSeq
+            val pCardId = pendingSpeakCardId
+            val pSlot = pendingSpeakSlot
+            clearPendingSpeak()
+            if (pSeq > 0 && pCardId.isNotBlank() && !isFinishing && !isDestroyed) {
+                runOnUiThread { onAudioSlotFinished(pCardId, pSlot, pSeq) }
             }
         }
+    }
+
+    private fun clearPendingSpeak() {
+        pendingSpeakText = null
+        pendingSpeakSeq = 0
+        pendingSpeakCardId = ""
     }
 
     private fun loadTodayPoem() {
@@ -139,6 +216,9 @@ class PoemCheckInActivity : AppCompatActivity() {
             return
         }
         isExtraPractice = true
+        val nextId = LearningMath.cardId(next)
+        heardReadPoemIds.remove(nextId)
+        heardStoryPoemIds.remove(nextId)
         currentPoem = next
         b.summaryCard.visibility = View.GONE
         b.studyContainer.visibility = View.VISIBLE
@@ -182,7 +262,14 @@ class PoemCheckInActivity : AppCompatActivity() {
         b.tvPoemNote.visibility = if (card.note.isBlank()) View.GONE else View.VISIBLE
 
         val hasStory = !card.storyAudio.isNullOrBlank()
-        b.btnPoemStory.alpha = if (hasStory) 1f else 0.5f
+        clearPendingSpeak()
+        listenGate = CheckInListenGateMath.initialState(
+            isPoem = true,
+            hasStoryAudio = hasStory,
+            alreadyRead = cid in heardReadPoemIds,
+            alreadyStory = cid in heardStoryPoemIds
+        )
+        refreshListenGateUi(hasStory)
 
         // 常显意境配图
         b.ivPoemImage.setImageDrawable(null)
@@ -207,9 +294,79 @@ class PoemCheckInActivity : AppCompatActivity() {
             }
         }
 
-        // 默认焦点在「🔊 朗读」，防止误触跳题；并自动朗读一遍
+        // 进入古诗默认不自动播音，停掉残留音频，焦点落在「🔊 朗读」
+        ++audioReqSeq
+        activePlaySeq = 0
+        activePlayCardId = ""
+        activeTtsUtteranceId = null
+        stopPlayback()
         b.btnPoemRead.post { b.btnPoemRead.requestFocus() }
-        playAudioOrTts(card.audio, buildSpeakText(card))
+    }
+
+    private fun formatGateBtnLabel(resId: Int, done: Boolean): String {
+        val base = getString(resId)
+        return if (done) getString(R.string.checkin_btn_done_suffix, base) else base
+    }
+
+    private fun refreshListenGateUi(hasStory: Boolean) {
+        b.btnPoemRead.text = formatGateBtnLabel(R.string.poem_btn_read, listenGate.readDone)
+        b.btnPoemStory.text = formatGateBtnLabel(R.string.poem_btn_story, listenGate.storyDone)
+        b.btnPoemStory.alpha = if (hasStory) 1f else 0.5f
+        val answerAlpha = if (listenGate.canAnswer) 1f else 0.38f
+        b.btnPoemKnow.alpha = answerAlpha
+        b.btnPoemUnknown.alpha = answerAlpha
+        b.btnPoemGraduate.alpha = answerAlpha
+    }
+
+    private fun ensureCanAnswer(): Boolean {
+        if (listenGate.canAnswer) return true
+        val msgRes = when (listenGate.blockReason()) {
+            CheckInListenGateMath.BlockReason.NEED_POEM_BOTH -> R.string.checkin_need_listen_poem_both
+            CheckInListenGateMath.BlockReason.NEED_POEM_READ -> R.string.checkin_need_listen_poem_read
+            CheckInListenGateMath.BlockReason.NEED_POEM_STORY -> R.string.checkin_need_listen_poem_story
+            else -> R.string.checkin_need_listen_poem_read
+        }
+        Toast.makeText(this, getString(msgRes), Toast.LENGTH_SHORT).show()
+        when (listenGate.nextRequiredSlot()) {
+            CheckInListenGateMath.AudioSlot.STORY -> b.btnPoemStory.requestFocus()
+            else -> b.btnPoemRead.requestFocus()
+        }
+        return false
+    }
+
+    private fun onTtsFinished(utteranceId: String?) {
+        if (utteranceId == null || utteranceId != activeTtsUtteranceId) return
+        activeTtsUtteranceId = null
+        onAudioSlotFinished(activePlayCardId, activePlaySlot, activePlaySeq)
+    }
+
+    private fun onAudioSlotFinished(
+        cardId: String,
+        slot: CheckInListenGateMath.AudioSlot,
+        seq: Int
+    ) {
+        if (isFinishing || isDestroyed) return
+        if (seq == 0 || seq != audioReqSeq) return
+        val card = currentPoem ?: return
+        if (LearningMath.cardId(card) != cardId) return
+
+        val wasCanAnswer = listenGate.canAnswer
+        when (slot) {
+            CheckInListenGateMath.AudioSlot.READ -> heardReadPoemIds.add(cardId)
+            CheckInListenGateMath.AudioSlot.STORY -> heardStoryPoemIds.add(cardId)
+        }
+        listenGate = listenGate.markDone(slot)
+        refreshListenGateUi(!card.storyAudio.isNullOrBlank())
+
+        if (!wasCanAnswer && listenGate.canAnswer) {
+            b.btnPoemKnow.post { b.btnPoemKnow.requestFocus() }
+        } else if (!listenGate.canAnswer) {
+            when (listenGate.nextRequiredSlot()) {
+                CheckInListenGateMath.AudioSlot.STORY -> b.btnPoemStory.post { b.btnPoemStory.requestFocus() }
+                CheckInListenGateMath.AudioSlot.READ -> b.btnPoemRead.post { b.btnPoemRead.requestFocus() }
+                null -> Unit
+            }
+        }
     }
 
     private fun buildSpeakText(card: LearningCard): String =
@@ -227,7 +384,7 @@ class PoemCheckInActivity : AppCompatActivity() {
             return
         }
         Toast.makeText(this, getString(R.string.lock_playing_story), Toast.LENGTH_SHORT).show()
-        playAudioOrTts(story, "")
+        playAudioOrTts(card, story, card.note.ifBlank { card.title }, CheckInListenGateMath.AudioSlot.STORY)
     }
 
     private fun confirmGraduate() {
@@ -291,91 +448,99 @@ class PoemCheckInActivity : AppCompatActivity() {
                 val rel = path.removePrefix("asset:")
                 assets.open(rel).use { return BitmapFactory.decodeStream(it) }
             }
-            val diskDir = File(cacheDir, "card_images")
-            val hash = RemoteCommand.sha256Hex(path.toByteArray(Charsets.UTF_8)).take(24)
-            val diskFile = File(diskDir, "$hash.img")
-            if (diskFile.exists() && diskFile.length() > 0L) {
-                val cachedBytes = diskFile.readBytes()
-                val bmp = BitmapFactory.decodeByteArray(cachedBytes, 0, cachedBytes.size)
-                if (bmp != null) return bmp
-            }
-            val cfg = Store.nas() ?: return null
-            val (share, relPath) = splitShareAndPath(path)
-            val bytes = Smb.readAllIsolated(cfg, share, relPath, 12_000)
-            if (bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024) {
-                try {
-                    diskDir.mkdirs()
-                    diskFile.writeBytes(bytes)
-                } catch (_: Exception) {}
-            }
+            val bytes = CardMediaCache.fetchImageBytes(this, path) ?: return null
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun playAudioOrTts(rawAudio: String?, fallbackText: String) {
-        releasePlayer()
+    private fun ensureExoPlayer(): ExoPlayer {
+        exoPlayer?.let { return it }
+        return ExoPlayer.Builder(this)
+            .setAudioAttributes(
+                Media3AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                    .build(),
+                /* handleAudioFocus = */ true
+            )
+            .build()
+            .also { p ->
+                p.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED) {
+                            onAudioSlotFinished(activePlayCardId, activePlaySlot, activePlaySeq)
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (isFinishing || isDestroyed) return
+                        if (activeFallbackText.isNotBlank()) {
+                            speakTts(activeFallbackText, activePlaySeq, activePlayCardId, activePlaySlot)
+                        } else {
+                            onAudioSlotFinished(activePlayCardId, activePlaySlot, activePlaySeq)
+                        }
+                    }
+                })
+                exoPlayer = p
+            }
+    }
+
+    private fun playAudioOrTts(
+        card: LearningCard,
+        rawAudio: String?,
+        fallbackText: String,
+        slot: CheckInListenGateMath.AudioSlot
+    ) {
+        val seq = ++audioReqSeq
+        val expectedId = LearningMath.cardId(card)
+        activePlaySeq = seq
+        activePlayCardId = expectedId
+        activePlaySlot = slot
+        activeFallbackText = fallbackText
+        activeTtsUtteranceId = null
+        clearPendingSpeak()
+        stopPlayback()
         val audioPath = rawAudio?.trim().orEmpty()
         if (audioPath.isBlank()) {
-            speakTts(fallbackText)
+            speakTts(fallbackText, seq, expectedId, slot)
             return
         }
-        val expectedId = currentPoem?.let { LearningMath.cardId(it) } ?: return
         ioPool.execute {
             val localSource = fetchAudioToCache(audioPath)
             val dataSource = localSource ?: buildGatewayAudioUrl(audioPath)
             if (dataSource == null) {
-                runOnUiThread { speakTts(fallbackText) }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && seq == audioReqSeq) {
+                        speakTts(fallbackText, seq, expectedId, slot)
+                    }
+                }
                 return@execute
             }
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed || seq != audioReqSeq) return@runOnUiThread
                 if (currentPoem?.let { LearningMath.cardId(it) } != expectedId) return@runOnUiThread
                 try {
-                    val mp = MediaPlayer().apply {
-                        setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build()
-                        )
-                        setDataSource(dataSource)
-                        setOnPreparedListener { it.start() }
-                        setOnErrorListener { _, _, _ ->
-                            speakTts(fallbackText)
-                            true
-                        }
-                        prepareAsync()
+                    val uri = if (dataSource.startsWith("http://") || dataSource.startsWith("https://")) {
+                        Uri.parse(dataSource)
+                    } else {
+                        Uri.fromFile(File(dataSource))
                     }
-                    mediaPlayer = mp
+                    val p = ensureExoPlayer()
+                    p.stop()
+                    p.setMediaItem(MediaItem.fromUri(uri))
+                    p.prepare()
+                    p.playWhenReady = true
                 } catch (_: Exception) {
-                    speakTts(fallbackText)
+                    speakTts(fallbackText, seq, expectedId, slot)
                 }
             }
         }
     }
 
-    private fun fetchAudioToCache(audioPath: String): String? {
-        if (audioPath.startsWith("http://") || audioPath.startsWith("https://")) return audioPath
-        val cfg = Store.nas() ?: return null
-        val cacheDirAudio = File(cacheDir, "card_audio")
-        val ext = audioPath.substringAfterLast('.', "mp3").lowercase().takeIf { it.length in 2..5 } ?: "mp3"
-        val hash = RemoteCommand.sha256Hex(audioPath.toByteArray(Charsets.UTF_8)).take(24)
-        val cachedF = File(cacheDirAudio, "$hash.$ext")
-        if (cachedF.exists() && cachedF.length() > 0L) return cachedF.absolutePath
-        return try {
-            val (share, relPath) = splitShareAndPath(audioPath)
-            val bytes = Smb.readAllIsolated(cfg, share, relPath, 15_000)
-            if (bytes.isNotEmpty()) {
-                cacheDirAudio.mkdirs()
-                cachedF.writeBytes(bytes)
-                cachedF.absolutePath
-            } else null
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private fun fetchAudioToCache(audioPath: String): String? =
+        CardMediaCache.fetchAudioPath(this, audioPath)
 
     private fun buildGatewayAudioUrl(rawPath: String): String? {
         val cfg = Store.nas() ?: return null
@@ -386,16 +551,55 @@ class PoemCheckInActivity : AppCompatActivity() {
         return "http://${cfg.host}:${cfg.gatewayPort}/stream/$encShare/$encPath"
     }
 
-    private fun speakTts(text: String) {
-        if (!ttsReady || text.isBlank()) return
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "poem_speak")
+    private fun speakTts(
+        text: String,
+        seq: Int = activePlaySeq,
+        cardId: String = activePlayCardId,
+        slot: CheckInListenGateMath.AudioSlot = activePlaySlot
+    ) {
+        if (text.isBlank() || ttsInitFailed) {
+            onAudioSlotFinished(cardId, slot, seq)
+            return
+        }
+        if (!ttsReady) {
+            pendingSpeakText = text
+            pendingSpeakSeq = seq
+            pendingSpeakCardId = cardId
+            pendingSpeakSlot = slot
+            return
+        }
+        val uttId = "poem_speak_$seq"
+        activeTtsUtteranceId = uttId
+        val res = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, uttId) ?: TextToSpeech.ERROR
+        if (res == TextToSpeech.ERROR) {
+            activeTtsUtteranceId = null
+            onAudioSlotFinished(cardId, slot, seq)
+        }
+    }
+
+    private fun stopPlayback() {
+        try {
+            exoPlayer?.stop()
+        } catch (_: Exception) {}
+        try {
+            tts?.stop()
+        } catch (_: Exception) {}
     }
 
     private fun releasePlayer() {
+        audioReqSeq++
+        activePlaySeq = 0
+        activeTtsUtteranceId = null
+        clearPendingSpeak()
         try {
-            mediaPlayer?.release()
+            exoPlayer?.release()
         } catch (_: Exception) {}
-        mediaPlayer = null
+        exoPlayer = null
+    }
+
+    override fun onPause() {
+        stopPlayback()
+        super.onPause()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

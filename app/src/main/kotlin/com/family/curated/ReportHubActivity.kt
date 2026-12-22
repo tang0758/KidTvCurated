@@ -77,7 +77,7 @@ class ReportHubActivity : AppCompatActivity() {
     }
 
     private fun dailyReviewButtons(): List<TextView> =
-        listOf(b.btnReviewWords, b.btnReviewHanzi, b.btnReviewPoems)
+        listOf(b.btnReviewWords, b.btnReviewHanzi, b.btnReviewPinyin, b.btnReviewPoems)
 
     private fun setupReviewButtons() {
         val scrollStepPx = (220 * resources.displayMetrics.density).toInt().coerceAtLeast(180)
@@ -302,13 +302,19 @@ class ReportHubActivity : AppCompatActivity() {
 
     // ==================== Tab 0: 每日记录 ====================
 
+    private fun statusOfRecord(rec: DailyLogMath.DayRecord): DailyLogMath.DayStatus {
+        val pyOn = Extras.feature("pinyinCheckIn")
+        val pyRequired = pyOn && (rec.day == ClockGuard.day() || rec.pinyin.isNotEmpty() || rec.pinyinDone)
+        return DailyLogMath.statusOf(rec, pinyinRequired = pyRequired)
+    }
+
     private fun renderDailyTab() {
         days = DailyLogStore.recentDays(30)
         var completeCnt = 0
         var partialCnt = 0
         var noneCnt = 0
         for (d in days) {
-            when (DailyLogMath.statusOf(d)) {
+            when (statusOfRecord(d)) {
                 DailyLogMath.DayStatus.COMPLETE -> completeCnt++
                 DailyLogMath.DayStatus.PARTIAL -> partialCnt++
                 DailyLogMath.DayStatus.NONE -> noneCnt++
@@ -336,7 +342,7 @@ class ReportHubActivity : AppCompatActivity() {
     private fun renderDayDetail(rec: DailyLogMath.DayRecord) {
         b.svDetail.scrollTo(0, 0)
         b.tvDetailDay.text = rec.day
-        val st = DailyLogMath.statusOf(rec)
+        val st = statusOfRecord(rec)
         b.tvDetailStatus.text = statusLabel(st)
         b.tvDetailStatus.setTextColor(statusColor(st))
         val mins = (rec.watchMs / 60_000L).toInt()
@@ -351,19 +357,23 @@ class ReportHubActivity : AppCompatActivity() {
             b.cardVideos.visibility = View.GONE
             b.cardWords.visibility = View.GONE
             b.cardHanzi.visibility = View.GONE
+            b.cardPinyin.visibility = View.GONE
             b.cardPoems.visibility = View.GONE
             b.cardCorner.visibility = View.GONE
             b.btnReviewWords.visibility = View.GONE
             b.btnReviewHanzi.visibility = View.GONE
+            b.btnReviewPinyin.visibility = View.GONE
             b.btnReviewPoems.visibility = View.GONE
             updateDetailScrollHint()
             return
         }
 
+        val showPinyinCard = Extras.feature("pinyinCheckIn") || rec.pinyin.isNotEmpty() || rec.pinyinDone
         b.tvEmptyDay.visibility = View.GONE
         b.cardVideos.visibility = View.VISIBLE
         b.cardWords.visibility = View.VISIBLE
         b.cardHanzi.visibility = View.VISIBLE
+        b.cardPinyin.visibility = if (showPinyinCard) View.VISIBLE else View.GONE
         b.cardPoems.visibility = View.VISIBLE
         b.cardCorner.visibility = if (rec.arts.isNotEmpty()) View.VISIBLE else View.GONE
 
@@ -409,6 +419,27 @@ class ReportHubActivity : AppCompatActivity() {
             reviewBtnRes = R.string.daily_log_btn_review_hanzi,
             reviewBtnDoneRes = R.string.daily_log_btn_review_hanzi_done
         )
+
+        if (showPinyinCard) {
+            bindCardGroup(
+                dayKey = rec.day,
+                cardType = CardType.PINYIN,
+                entries = rec.pinyin,
+                done = rec.pinyinDone,
+                reviewedIds = rec.reviewed,
+                titleTv = b.tvPinyinLogTitle,
+                knowTv = b.tvPinyinLogKnow,
+                unknownTv = b.tvPinyinLogUnknown,
+                reviewBtn = b.btnReviewPinyin,
+                doneTitleRes = R.string.daily_log_sec_pinyin_done,
+                normalTitleRes = R.string.daily_log_sec_pinyin,
+                reviewTitleRes = R.string.review_title_pinyin,
+                reviewBtnRes = R.string.daily_log_btn_review_pinyin,
+                reviewBtnDoneRes = R.string.daily_log_btn_review_pinyin_done
+            )
+        } else {
+            b.btnReviewPinyin.visibility = View.GONE
+        }
 
         bindCardGroup(
             dayKey = rec.day,
@@ -537,6 +568,7 @@ class ReportHubActivity : AppCompatActivity() {
         val learning = Extras.learning()
         val (words, _) = LearningLibrary.loadOnlineWords(Store.cachedLearningJson)
         val hanzi = LearningLibrary.loadHanziCards(learning)
+        val pinyin = if (Extras.feature("pinyinCheckIn")) LearningLibrary.loadPinyinCards(learning) else emptyList()
         val poems = learning.custom.filter { it.type == CardType.POEM }.ifEmpty { LearningLibrary.poems }
         val arts = learning.custom.filter { it.type == CardType.ART }.ifEmpty { LearningLibrary.arts }
 
@@ -548,7 +580,8 @@ class ReportHubActivity : AppCompatActivity() {
             memories = Extras.allWordMemories(),
             timestamps = Extras.allMasteryTimestamps(),
             todayDayKey = ClockGuard.day(),
-            nowMs = ClockGuard.now()
+            nowMs = ClockGuard.now(),
+            pinyin = pinyin
         )
 
         val totalPct = if (report.totalCards > 0) report.totalMastered * 100 / report.totalCards else 0
@@ -563,6 +596,12 @@ class ReportHubActivity : AppCompatActivity() {
 
         bindStat(CardType.WORD, b.tvWordStat, b.pbWord, b.tvWordSub)
         bindStat(CardType.TEXT, b.tvHanziStat, b.pbHanzi, b.tvHanziSub)
+        if (pinyin.isNotEmpty()) {
+            b.cardStudyPinyin.visibility = View.VISIBLE
+            bindStat(CardType.PINYIN, b.tvPinyinStat, b.pbPinyin, b.tvPinyinSub)
+        } else {
+            b.cardStudyPinyin.visibility = View.GONE
+        }
         bindStat(CardType.POEM, b.tvPoemStat, b.pbPoem, b.tvPoemSub)
         bindStat(CardType.ART, b.tvArtStat, b.pbArt, b.tvArtSub)
 
@@ -700,7 +739,7 @@ class ReportHubActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val rec = items[position]
-            val st = DailyLogMath.statusOf(rec)
+            val st = statusOfRecord(rec)
             holder.tvDate.text = rec.day
             holder.tvStatus.text = statusLabel(st)
             holder.tvStatus.setTextColor(statusColor(st))
@@ -708,6 +747,11 @@ class ReportHubActivity : AppCompatActivity() {
             holder.tvMeta.text = if (st == DailyLogMath.DayStatus.NONE) {
                 if (mins > 0) getString(R.string.daily_log_meta_watch_only, mins)
                 else getString(R.string.daily_log_meta_none)
+            } else if (Extras.feature("pinyinCheckIn") || rec.pinyin.isNotEmpty() || rec.pinyinDone) {
+                getString(
+                    R.string.daily_log_meta_counts_v3,
+                    rec.words.size, rec.hanzi.size, rec.pinyin.size, rec.poems.size, rec.videos.size, mins
+                )
             } else {
                 getString(
                     R.string.daily_log_meta_counts_v2,

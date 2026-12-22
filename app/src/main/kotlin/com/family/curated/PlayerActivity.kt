@@ -17,11 +17,15 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.family.curated.data.AudioTrackMath
 import com.family.curated.data.AutoNext
 import com.family.curated.data.Extras
 import com.family.curated.data.GateKeeper
@@ -85,11 +89,23 @@ class PlayerActivity : AppCompatActivity() {
     /** 必看内容只允许 0.75x 和 1.0x，禁用 1.25x */
     private val allowedSpeedCount: Int get() = if (seekLock) 2 else speeds.size
     private var isZoomMode = false
+    private data class AudioTrackChoice(
+        val mediaTrackGroup: TrackGroup,
+        val trackIndexInGroup: Int,
+        val meta: AudioTrackMath.TrackMeta,
+        val displayLabel: String
+    )
+    private var audioTracks: List<AudioTrackChoice> = emptyList()
+    private var currentAudioTrackIndex = 0
+    private var appliedAudioPrefFile = ""
+    private val hasMultipleAudioTracks: Boolean get() = audioTracks.size >= 2
+    private val optionCount: Int get() = if (hasMultipleAudioTracks) 3 else 2
+
     private enum class ControlRow { PLAY_PAUSE, PROGRESS, OPTIONS }
 
-    /** 底部控制条纵向焦点行：第 1 层暂停/播放 → 第 2 层进度条 → 第 3 层倍速/画面比例 */
+    /** 底部控制条纵向焦点行：第 1 层暂停/播放 → 第 2 层进度条 → 第 3 层倍速/画面/音轨 */
     private var controlRow = ControlRow.PLAY_PAUSE
-    /** 第 3 层选项栏横向焦点：0=倍速，1=画面比例 */
+    /** 第 3 层选项栏横向焦点：0=倍速，1=画面比例，2=音轨（多音轨时显示） */
     private var optionFocusIndex = 0
     /** 优酷风格进度条预览拖动目标位置；非空表示正在拖动预览，停手 0.7s 或按确认提交跳转 */
     private var scrubTargetMs: Long? = null
@@ -190,6 +206,14 @@ class PlayerActivity : AppCompatActivity() {
             toggleResizeMode()
             showControls(6000L)
         }
+        b.tvAudioTrack.setOnClickListener {
+            if (hasMultipleAudioTracks) {
+                controlRow = ControlRow.OPTIONS
+                optionFocusIndex = 2
+                cycleAudioTrack()
+                showControls(6000L)
+            }
+        }
 
         b.tvTitle.text = title
         b.tvTitle.postDelayed({ b.tvTitle.animate().alpha(0f).setDuration(600).start() }, 4000)
@@ -244,6 +268,7 @@ class PlayerActivity : AppCompatActivity() {
 
         player = p
         b.playerView.player = p
+        resetAudioTrackState()
         applySpeed()
         applyResizeMode()
 
@@ -315,6 +340,10 @@ class PlayerActivity : AppCompatActivity() {
                     p.seekTo(lastPos)
                     nudge("必看内容不能快进哦")
                 }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                refreshAudioTracks(tracks)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -534,6 +563,11 @@ class PlayerActivity : AppCompatActivity() {
         val cfg = Store.nas() ?: return
         val p = player
         if (p != null) {
+            resetAudioTrackState()
+            p.trackSelectionParameters = p.trackSelectionParameters
+                .buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                .build()
             val uri = MediaGateway.resolveMediaUri(cfg, file)
             p.setMediaItem(MediaItem.fromUri(uri))
             val resumeAt = Store.progress(key)
@@ -695,8 +729,10 @@ class PlayerActivity : AppCompatActivity() {
     private fun renderControlFocus() {
         val playFocused = controlRow == ControlRow.PLAY_PAUSE
         val progressFocused = controlRow == ControlRow.PROGRESS
+        if (optionFocusIndex >= optionCount) optionFocusIndex = optionCount - 1
         val speedFocused = controlRow == ControlRow.OPTIONS && optionFocusIndex == 0
         val resizeFocused = controlRow == ControlRow.OPTIONS && optionFocusIndex == 1
+        val audioFocused = controlRow == ControlRow.OPTIONS && optionFocusIndex == 2 && hasMultipleAudioTracks
 
         b.btnPlayPause.isSelected = playFocused
         b.btnPlayPause.scaleX = if (playFocused) 1.06f else 1f
@@ -708,17 +744,21 @@ class PlayerActivity : AppCompatActivity() {
 
         b.tvSpeed.isSelected = speedFocused
         b.tvResize.isSelected = resizeFocused
+        b.tvAudioTrack.isSelected = audioFocused
         b.tvSpeed.setTextColor(if (speedFocused) 0xFFFFFFFF.toInt() else 0xFFE0E0E0.toInt())
         b.tvResize.setTextColor(if (resizeFocused) 0xFFFFFFFF.toInt() else 0xFFE0E0E0.toInt())
+        b.tvAudioTrack.setTextColor(if (audioFocused) 0xFFFFFFFF.toInt() else 0xFFE0E0E0.toInt())
         b.tvSpeed.scaleX = if (speedFocused) 1.06f else 1f
         b.tvSpeed.scaleY = if (speedFocused) 1.06f else 1f
         b.tvResize.scaleX = if (resizeFocused) 1.06f else 1f
         b.tvResize.scaleY = if (resizeFocused) 1.06f else 1f
+        b.tvAudioTrack.scaleX = if (audioFocused) 1.06f else 1f
+        b.tvAudioTrack.scaleY = if (audioFocused) 1.06f else 1f
 
         val hintRes = when (controlRow) {
             ControlRow.PLAY_PAUSE -> R.string.player_hint_play_pause
             ControlRow.PROGRESS -> if (seekLock) R.string.player_hint_progress_locked else R.string.player_hint_progress
-            ControlRow.OPTIONS -> R.string.player_hint_options
+            ControlRow.OPTIONS -> if (hasMultipleAudioTracks) R.string.player_hint_options_audio else R.string.player_hint_options
         }
         b.tvOptionHint.setText(hintRes)
     }
@@ -746,6 +786,118 @@ class PlayerActivity : AppCompatActivity() {
         else
             AspectRatioFrameLayout.RESIZE_MODE_FIT
         b.tvResize.setText(if (isZoomMode) R.string.player_resize_zoom else R.string.player_resize_fit)
+    }
+
+    private fun resetAudioTrackState() {
+        audioTracks = emptyList()
+        currentAudioTrackIndex = 0
+        appliedAudioPrefFile = ""
+        b.tvAudioTrack.visibility = View.GONE
+        if (optionFocusIndex >= optionCount) optionFocusIndex = 0
+    }
+
+    private fun langLabelFor(kind: AudioTrackMath.LangKind, rawCode: String?): String? = when (kind) {
+        AudioTrackMath.LangKind.MANDARIN -> getString(R.string.player_audio_lang_mandarin)
+        AudioTrackMath.LangKind.CANTONESE -> getString(R.string.player_audio_lang_cantonese)
+        AudioTrackMath.LangKind.CHINESE -> getString(R.string.player_audio_lang_chinese)
+        AudioTrackMath.LangKind.ENGLISH -> getString(R.string.player_audio_lang_english)
+        AudioTrackMath.LangKind.JAPANESE -> getString(R.string.player_audio_lang_japanese)
+        AudioTrackMath.LangKind.KOREAN -> getString(R.string.player_audio_lang_korean)
+        AudioTrackMath.LangKind.FRENCH -> getString(R.string.player_audio_lang_french)
+        AudioTrackMath.LangKind.SPANISH -> getString(R.string.player_audio_lang_spanish)
+        AudioTrackMath.LangKind.GERMAN -> getString(R.string.player_audio_lang_german)
+        AudioTrackMath.LangKind.OTHER -> rawCode?.uppercase()
+        AudioTrackMath.LangKind.UNKNOWN -> null
+    }
+
+    private fun refreshAudioTracks(tracks: Tracks) {
+        val rawChoices = ArrayList<Triple<TrackGroup, Int, AudioTrackMath.TrackMeta>>()
+        for (group in tracks.groups) {
+            if (group.type != C.TRACK_TYPE_AUDIO) continue
+            for (i in 0 until group.length) {
+                if (!group.isTrackSupported(i, true)) continue
+                val fmt = group.getTrackFormat(i)
+                val meta = AudioTrackMath.TrackMeta(
+                    index = rawChoices.size,
+                    language = fmt.language,
+                    rawLabel = fmt.label,
+                    selected = group.isTrackSelected(i)
+                )
+                rawChoices.add(Triple(group.mediaTrackGroup, i, meta))
+            }
+        }
+        val labels = AudioTrackMath.buildDisplayLabels(
+            tracks = rawChoices.map { it.third },
+            langNameOf = { kind, code -> langLabelFor(kind, code) },
+            fallbackPrefix = getString(R.string.player_audio_fallback_prefix)
+        )
+        audioTracks = rawChoices.mapIndexed { idx, (tg, ti, meta) ->
+            AudioTrackChoice(tg, ti, meta, labels[idx])
+        }
+        val selIdx = audioTracks.indexOfFirst { it.meta.selected }
+        currentAudioTrackIndex = if (selIdx >= 0) selIdx else 0
+
+        if (hasMultipleAudioTracks && appliedAudioPrefFile != file) {
+            appliedAudioPrefFile = file
+            val pref = Store.audioTrackPref(AudioTrackMath.seriesKey(file))
+            val targetIdx = AudioTrackMath.findPreferredIndex(audioTracks.map { it.meta }, pref)
+            if (targetIdx >= 0 && targetIdx != currentAudioTrackIndex) {
+                selectAudioTrack(targetIdx, savePref = false, showToast = false)
+                return
+            }
+        }
+        updateAudioTrackButton()
+    }
+
+    private fun updateAudioTrackButton() {
+        if (!hasMultipleAudioTracks) {
+            b.tvAudioTrack.visibility = View.GONE
+            if (optionFocusIndex >= optionCount) optionFocusIndex = optionCount - 1
+            if (b.controls.visibility == View.VISIBLE) renderControlFocus()
+            return
+        }
+        val cur = audioTracks.getOrNull(currentAudioTrackIndex) ?: audioTracks.first()
+        b.tvAudioTrack.text = getString(R.string.player_audio_label, cur.displayLabel)
+        b.tvAudioTrack.visibility = View.VISIBLE
+        if (b.controls.visibility == View.VISIBLE) renderControlFocus()
+    }
+
+    private fun cycleAudioTrack(fromShortcut: Boolean = false) {
+        if (!hasMultipleAudioTracks) {
+            if (fromShortcut) {
+                Toast.makeText(this, getString(R.string.player_audio_single_toast), Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val nextIdx = AudioTrackMath.nextTrackIndex(currentAudioTrackIndex, audioTracks.size)
+        selectAudioTrack(nextIdx, savePref = true, showToast = true)
+    }
+
+    private fun selectAudioTrack(index: Int, savePref: Boolean, showToast: Boolean) {
+        val p = player ?: return
+        val chosen = audioTracks.getOrNull(index) ?: return
+        currentAudioTrackIndex = index
+        p.trackSelectionParameters = p.trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .addOverride(TrackSelectionOverride(chosen.mediaTrackGroup, chosen.trackIndexInGroup))
+            .build()
+        if (savePref) {
+            val series = AudioTrackMath.seriesKey(file)
+            val token = AudioTrackMath.preferenceToken(chosen.meta)
+            Store.setAudioTrackPref(series, token)
+            Log.i(TAG, "切换音轨 -> ${chosen.displayLabel} (index=$index, pref=$token, series=$series)")
+        } else {
+            Log.i(TAG, "自动应用系列音轨偏好 -> ${chosen.displayLabel} (index=$index)")
+        }
+        updateAudioTrackButton()
+        if (showToast) {
+            Toast.makeText(
+                this,
+                getString(R.string.player_audio_switched, chosen.displayLabel, index + 1, audioTracks.size),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     /** 必看内容直接禁止快进，允许回退重看（用于媒体上下曲键的立即跳转） */
@@ -859,6 +1011,17 @@ class PlayerActivity : AppCompatActivity() {
                 seekBy(-60_000)
                 return true
             }
+            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
+                if (hasMultipleAudioTracks) {
+                    controlRow = ControlRow.OPTIONS
+                    optionFocusIndex = 2
+                    cycleAudioTrack(fromShortcut = true)
+                    showControls(6000L)
+                } else {
+                    cycleAudioTrack(fromShortcut = true)
+                }
+                return true
+            }
         }
 
         // 控制条隐藏时：按确认键直接暂停/继续并聚焦第 1 层；按左右直接进第 2 层预览拖动；按上下/菜单呼出控制条
@@ -955,12 +1118,16 @@ class PlayerActivity : AppCompatActivity() {
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (optionFocusIndex < 1) optionFocusIndex++
+                    if (optionFocusIndex < optionCount - 1) optionFocusIndex++
                     showControls(6000L)
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    if (optionFocusIndex == 0) toggleSpeed() else toggleResizeMode()
+                    when (optionFocusIndex) {
+                        0 -> toggleSpeed()
+                        1 -> toggleResizeMode()
+                        2 -> cycleAudioTrack()
+                    }
                     showControls(6000L)
                     return true
                 }

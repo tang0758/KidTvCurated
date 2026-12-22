@@ -49,19 +49,21 @@ object StudyReportMath {
         memories: Map<String, WordCheckInMath.MemoryState>,
         timestamps: Map<String, Long>,
         todayDayKey: String,
-        nowMs: Long
+        nowMs: Long,
+        pinyin: List<LearningCard> = emptyList()
     ): Report {
         val todayNum = WordCheckInMath.dayToNum(todayDayKey)
         val cutoff = nowMs - RECENT_DAYS_MS
 
-        val groups = listOf(
-            CardType.WORD to words,
-            CardType.TEXT to hanzi,
-            CardType.POEM to poems,
-            CardType.ART to arts
-        )
+        val groups = buildList {
+            add(CardType.WORD to words)
+            add(CardType.TEXT to hanzi)
+            if (pinyin.isNotEmpty()) add(CardType.PINYIN to pinyin)
+            add(CardType.POEM to poems)
+            add(CardType.ART to arts)
+        }
 
-        val summaries = ArrayList<TypeSummary>(4)
+        val summaries = ArrayList<TypeSummary>(groups.size)
         val weak = ArrayList<WeakItem>()
         val recent = ArrayList<RecentMastered>()
 
@@ -128,6 +130,7 @@ object StudyReportMath {
     private val REVIEW_TYPE_ORDER = listOf(
         CardType.WORD,
         CardType.TEXT,
+        CardType.PINYIN,
         CardType.POEM,
         CardType.ART
     )

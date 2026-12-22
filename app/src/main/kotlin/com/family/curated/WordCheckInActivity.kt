@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.View
@@ -19,7 +20,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.family.curated.data.CardMastery
+import com.family.curated.data.CardMediaCache
 import com.family.curated.data.CardType
+import com.family.curated.data.CheckInListenGateMath
 import com.family.curated.data.ClockGuard
 import com.family.curated.data.DailyLogStore
 import com.family.curated.data.Extras
@@ -48,6 +51,7 @@ class WordCheckInActivity : AppCompatActivity() {
         const val EXTRA_MODE = "checkin_mode"
         const val MODE_WORD = "word"
         const val MODE_HANZI = "hanzi"
+        const val MODE_PINYIN = "pinyin"
         const val MODE_REVIEW = "review"
         const val EXTRA_REVIEW_MODE = "review_mode"
         const val EXTRA_REVIEW_TITLE = "review_title"
@@ -84,12 +88,13 @@ class WordCheckInActivity : AppCompatActivity() {
             items: List<com.family.curated.data.StudyReportMath.WeakItem>
         ) {
             if (items.isEmpty()) return
-            val order = listOf(CardType.WORD, CardType.TEXT, CardType.POEM, CardType.ART)
+            val order = listOf(CardType.WORD, CardType.TEXT, CardType.PINYIN, CardType.POEM, CardType.ART)
             val presentTypes = order.filter { t -> items.any { it.card.type == t } }
 
             fun titleFor(type: CardType?): String = when (type) {
                 CardType.WORD -> context.getString(R.string.review_title_word)
                 CardType.TEXT -> context.getString(R.string.review_title_hanzi)
+                CardType.PINYIN -> context.getString(R.string.review_title_pinyin)
                 CardType.POEM -> context.getString(R.string.review_title_poem)
                 else -> context.getString(R.string.review_title_default)
             }
@@ -145,6 +150,7 @@ class WordCheckInActivity : AppCompatActivity() {
     private val ioPool = Executors.newSingleThreadExecutor()
 
     private var isHanziMode = false
+    private var isPinyinMode = false
     private var isReviewMode = false
     private var reviewTitle = ""
     private var reviewSourceDay: String? = null
@@ -159,15 +165,28 @@ class WordCheckInActivity : AppCompatActivity() {
     private val preAnswerSnapshots = HashMap<String, WordCheckInMath.MemoryState>()
     private val sessionChoices = HashMap<String, WordCheckInMath.Action>()
 
+    /** 先听后答门禁：记录本会话已完整听完的卡片（回退上一题时免重听；巩固「再练一遍」会清除要求重听） */
+    private val heardReadCardIds = HashSet<String>()
+    private val heardStoryCardIds = HashSet<String>()
+    private var listenGate = CheckInListenGateMath.initialState(isPoem = false, hasStoryAudio = false)
+
     private var exoPlayer: ExoPlayer? = null
     private var audioReqSeq = 0
+    private var activePlaySeq = 0
+    private var activePlayCardId: String = ""
+    private var activePlaySlot: CheckInListenGateMath.AudioSlot = CheckInListenGateMath.AudioSlot.READ
     private var activeSpeakFallbackText: String = ""
     private var activeSpeakFallbackLocale: Locale = Locale.US
+    private var activeTtsUtteranceId: String? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsInitFailed = false
     private var currentTtsLocale: Locale? = null
     private var pendingSpeakText: String? = null
     private var pendingSpeakLocale: Locale? = null
+    private var pendingSpeakSeq = 0
+    private var pendingSpeakCardId: String = ""
+    private var pendingSpeakSlot: CheckInListenGateMath.AudioSlot = CheckInListenGateMath.AudioSlot.READ
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -177,6 +196,7 @@ class WordCheckInActivity : AppCompatActivity() {
         isReviewMode = intent.getBooleanExtra(EXTRA_REVIEW_MODE, false) ||
             intent.getStringExtra(EXTRA_MODE) == MODE_REVIEW
         isHanziMode = !isReviewMode && intent.getStringExtra(EXTRA_MODE) == MODE_HANZI
+        isPinyinMode = !isReviewMode && intent.getStringExtra(EXTRA_MODE) == MODE_PINYIN
         b = ActivityWordCheckinBinding.inflate(layoutInflater)
         setContentView(b.root)
 
@@ -194,6 +214,11 @@ class WordCheckInActivity : AppCompatActivity() {
             b.btnWordKnow.text = getString(R.string.review_btn_know)
             b.btnWordUnknown.text = getString(R.string.review_btn_again)
             b.tvHintKeys.text = getString(R.string.review_hint_keys)
+        } else if (isPinyinMode) {
+            b.tvCheckInTitle.text = getString(R.string.pinyin_entry_title)
+            b.btnWordPrev.text = getString(R.string.pinyin_btn_prev)
+            b.tvSummaryTitle.text = getString(R.string.pinyin_summary_title)
+            b.tvHintKeys.text = getString(R.string.pinyin_hint_keys)
         } else if (isHanziMode) {
             b.tvCheckInTitle.text = getString(R.string.hanzi_entry_title)
             b.btnWordPrev.text = getString(R.string.hanzi_btn_prev)
@@ -210,20 +235,26 @@ class WordCheckInActivity : AppCompatActivity() {
 
         b.btnWordPrev.setOnClickListener { goPrev() }
         b.btnWordAudio.setOnClickListener { currentCard()?.let { playWordAudio(it) } }
+        b.btnWordStory.setOnClickListener { currentCard()?.let { playStoryAudio(it) } }
         b.btnWordImage.setOnClickListener { toggleImage() }
         b.btnWordKnow.setOnClickListener {
+            if (!ensureCanAnswer()) return@setOnClickListener
             if (isReviewMode) answerReview(recognized = true)
             else answerCurrent(WordCheckInMath.Action.KNOW)
         }
         b.btnWordUnknown.setOnClickListener {
+            if (!ensureCanAnswer()) return@setOnClickListener
             if (isReviewMode) answerReview(recognized = false)
             else answerCurrent(WordCheckInMath.Action.UNKNOWN)
         }
-        b.btnWordGraduate.setOnClickListener { confirmGraduate() }
+        b.btnWordGraduate.setOnClickListener {
+            if (!ensureCanAnswer()) return@setOnClickListener
+            confirmGraduate()
+        }
         b.btnSummaryDone.setOnClickListener { finish() }
 
         listOf(
-            b.btnWordPrev, b.btnWordAudio, b.btnWordImage,
+            b.btnWordPrev, b.btnWordAudio, b.btnWordStory, b.btnWordImage,
             b.btnWordKnow, b.btnWordUnknown, b.btnWordGraduate, b.btnSummaryDone
         ).forEach { btn ->
             btn.setOnFocusChangeListener { v, has ->
@@ -236,6 +267,9 @@ class WordCheckInActivity : AppCompatActivity() {
         if (isEmpty) {
             if (isReviewMode) {
                 Toast.makeText(this, getString(R.string.review_empty_toast), Toast.LENGTH_SHORT).show()
+            } else if (isPinyinMode) {
+                Extras.markPinyinCheckIn(ClockGuard.now())
+                Toast.makeText(this, getString(R.string.pinyin_empty_toast), Toast.LENGTH_SHORT).show()
             } else if (isHanziMode) {
                 Extras.markHanziCheckIn(ClockGuard.now())
                 Toast.makeText(this, getString(R.string.hanzi_empty_toast), Toast.LENGTH_SHORT).show()
@@ -252,21 +286,56 @@ class WordCheckInActivity : AppCompatActivity() {
     private fun initTts() {
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val lang = if (isHanziMode) Locale.CHINA else Locale.US
+                val lang = if (isHanziMode || isPinyinMode) Locale.CHINA else Locale.US
                 val res = tts?.setLanguage(lang) ?: TextToSpeech.LANG_MISSING_DATA
                 ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
                 if (ttsReady) {
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) {
+                            runOnUiThread { onTtsFinished(utteranceId) }
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            runOnUiThread { onTtsFinished(utteranceId) }
+                        }
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            runOnUiThread { onTtsFinished(utteranceId) }
+                        }
+                    })
                     currentTtsLocale = lang
                     val pendingText = pendingSpeakText
                     val pendingLocale = pendingSpeakLocale
-                    pendingSpeakText = null
-                    pendingSpeakLocale = null
+                    val pSeq = pendingSpeakSeq
+                    val pCardId = pendingSpeakCardId
+                    val pSlot = pendingSpeakSlot
+                    clearPendingSpeak()
                     if (!pendingText.isNullOrBlank() && pendingLocale != null && !isFinishing && !isDestroyed) {
-                        speakTts(pendingText, pendingLocale)
+                        runOnUiThread {
+                            if (pSeq == audioReqSeq) {
+                                speakTts(pendingText, pendingLocale, pSeq, pCardId, pSlot)
+                            }
+                        }
                     }
+                    return@TextToSpeech
                 }
             }
+            ttsInitFailed = true
+            val pSeq = pendingSpeakSeq
+            val pCardId = pendingSpeakCardId
+            val pSlot = pendingSpeakSlot
+            clearPendingSpeak()
+            if (pSeq > 0 && pCardId.isNotBlank() && !isFinishing && !isDestroyed) {
+                runOnUiThread { onAudioSlotFinished(pCardId, pSlot, pSeq) }
+            }
         }
+    }
+
+    private fun clearPendingSpeak() {
+        pendingSpeakText = null
+        pendingSpeakLocale = null
+        pendingSpeakSeq = 0
+        pendingSpeakCardId = ""
     }
 
     private fun loadReviewQueue() {
@@ -293,7 +362,27 @@ class WordCheckInActivity : AppCompatActivity() {
 
     private fun loadTodayQueue() {
         val dayKey = ClockGuard.day()
-        if (isHanziMode) {
+        if (isPinyinMode) {
+            val allPinyin = LearningLibrary.loadPinyinCards(Extras.learning())
+            val ids = Extras.ensureTodayPinyinQueue(allPinyin, WordCheckInMath.DEFAULT_DAILY_PINYIN_COUNT, dayKey)
+            val byId = allPinyin.associateBy { LearningMath.cardId(it) }
+            val resolved = ids.mapNotNull { byId[it] }
+            val answered = Extras.pinyinAnswered(dayKey)
+            val firstUnanswered = resolved.indexOfFirst { LearningMath.cardId(it) !in answered }
+            if (firstUnanswered >= 0) {
+                queue = resolved
+                idx = firstUnanswered
+            } else {
+                val fresh = WordCheckInMath.pickDailyWords(
+                    allPinyin, Extras.allWordMemories(), dayKey,
+                    WordCheckInMath.DEFAULT_DAILY_PINYIN_COUNT,
+                    seed = System.currentTimeMillis(),
+                    targetType = CardType.PINYIN
+                )
+                queue = if (fresh.isNotEmpty()) fresh else resolved
+                idx = 0
+            }
+        } else if (isHanziMode) {
             val allHanzi = LearningLibrary.loadHanziCards(Extras.learning())
             val ids = Extras.ensureTodayHanziQueue(allHanzi, WordCheckInMath.DEFAULT_DAILY_COUNT, dayKey)
             val byId = allHanzi.associateBy { LearningMath.cardId(it) }
@@ -344,12 +433,27 @@ class WordCheckInActivity : AppCompatActivity() {
 
     private fun showCard() {
         val card = currentCard() ?: return
-        pendingSpeakText = null
-        pendingSpeakLocale = null
-        // 巩固模式默认展开配图，方便家长指图带娃巩固；日常打卡默认收起
-        setImageVisible(card, isReviewMode)
+        clearPendingSpeak()
+        // 巩固模式与拼音打卡（有配图时）默认展开配图；英语/汉字日常打卡默认收起
+        val hasImage = !card.image.isNullOrBlank()
+        val hasStory = !card.storyAudio.isNullOrBlank()
+        val isPoem = card.type == CardType.POEM
+        val canShowImage = card.type != CardType.PINYIN || hasImage
+        val defaultShowImage = canShowImage && (isReviewMode || card.type == CardType.PINYIN)
+        setImageVisible(card, defaultShowImage)
+        // 古诗巩固页左图已常显，底部排「🔊 朗读 · 📖 听故事 · 💗 这次认识了 · 🔁 再练一遍」四颗按钮更齐整
+        val showStoryBtn = isPoem || hasStory
+        b.btnWordStory.visibility = if (showStoryBtn) View.VISIBLE else View.GONE
+        b.btnWordImage.visibility = if (canShowImage && !isPoem) View.VISIBLE else View.GONE
 
         val cid = LearningMath.cardId(card)
+        listenGate = CheckInListenGateMath.initialState(
+            isPoem = isPoem,
+            hasStoryAudio = hasStory,
+            alreadyRead = cid in heardReadCardIds,
+            alreadyStory = cid in heardStoryCardIds
+        )
+        refreshListenGateUi(card)
         val mem = preAnswerSnapshots[cid] ?: Extras.wordMemory(cid)
         if (isReviewMode) {
             b.btnWordPrev.visibility = View.GONE
@@ -369,7 +473,11 @@ class WordCheckInActivity : AppCompatActivity() {
         } else {
             b.btnWordPrev.visibility = if (idx > 0) View.VISIBLE else View.GONE
             b.tvWordProgress.text = getString(
-                if (isHanziMode) R.string.hanzi_checkin_progress else R.string.word_checkin_progress,
+                when {
+                    isPinyinMode -> R.string.pinyin_checkin_progress
+                    isHanziMode -> R.string.hanzi_checkin_progress
+                    else -> R.string.word_checkin_progress
+                },
                 idx + 1, queue.size
             )
             // 如果之前答过这一题又回退重看，展示作答前的原始阶段更直观
@@ -381,13 +489,32 @@ class WordCheckInActivity : AppCompatActivity() {
             }
         }
 
-        val titleSizeSp = if (card.title.length > 8) 38f else 54f
-        b.tvWordTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, titleSizeSp)
-        b.tvWordTitle.text = card.title
+        if (card.type == CardType.PINYIN) {
+            b.pinyinGridView.visibility = View.VISIBLE
+            b.pinyinGridView.setPinyin(card.title)
+            b.tvWordTitle.visibility = View.GONE
+        } else {
+            b.pinyinGridView.visibility = View.GONE
+            b.tvWordTitle.visibility = View.VISIBLE
+            val titleSizeSp = if (card.title.length > 8) 38f else 54f
+            b.tvWordTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, titleSizeSp)
+            b.tvWordTitle.text = card.title
+        }
         b.tvWordSub.text = card.sub
         b.tvWordSub.visibility = if (card.sub.isBlank()) View.GONE else View.VISIBLE
 
         when (card.type) {
+            CardType.PINYIN -> {
+                val rhyme = card.lines.getOrNull(0).orEmpty()
+                val examples = card.lines.drop(1).joinToString("\n")
+                b.tvWordNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+                b.tvWordNote.text = rhyme
+                b.tvWordNote.visibility = if (rhyme.isBlank()) View.GONE else View.VISIBLE
+                b.tvWordLines.text = examples
+                b.tvWordLines.visibility = if (examples.isBlank()) View.GONE else View.VISIBLE
+                b.tvWordLineZh.text = card.note
+                b.tvWordLineZh.visibility = if (card.note.isBlank()) View.GONE else View.VISIBLE
+            }
             CardType.WORD -> {
                 val (wordZh, sentZh) = WordCheckInMath.splitZhNote(card.note)
                 b.tvWordNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
@@ -434,9 +561,84 @@ class WordCheckInActivity : AppCompatActivity() {
             }
         }
 
-        // 默认焦点落在「🔊 读音」，防止孩子连按 OK 键误跳过
+        // 所有打卡与巩固均默认不自动播放音频，先停掉上一张残留音频，焦点落在「🔊 读音 / 🔊 朗读」
+        ++audioReqSeq
+        activePlaySeq = 0
+        activePlayCardId = ""
+        activeTtsUtteranceId = null
+        stopPlayback()
         b.btnWordAudio.post { b.btnWordAudio.requestFocus() }
-        playWordAudio(card)
+    }
+
+    private fun formatGateBtnLabel(resId: Int, done: Boolean): String {
+        val base = getString(resId)
+        return if (done) getString(R.string.checkin_btn_done_suffix, base) else base
+    }
+
+    private fun refreshListenGateUi(card: LearningCard) {
+        val isPoem = card.type == CardType.POEM
+        val hasStory = !card.storyAudio.isNullOrBlank()
+        b.btnWordAudio.text = formatGateBtnLabel(
+            if (isPoem) R.string.poem_btn_read else R.string.word_btn_audio,
+            listenGate.readDone
+        )
+        b.btnWordStory.text = formatGateBtnLabel(R.string.poem_btn_story, listenGate.storyDone)
+        b.btnWordStory.alpha = if (hasStory) 1f else 0.45f
+        val answerAlpha = if (listenGate.canAnswer) 1f else 0.38f
+        b.btnWordKnow.alpha = answerAlpha
+        b.btnWordUnknown.alpha = answerAlpha
+        b.btnWordGraduate.alpha = answerAlpha
+    }
+
+    private fun ensureCanAnswer(): Boolean {
+        if (listenGate.canAnswer) return true
+        val msgRes = when (listenGate.blockReason()) {
+            CheckInListenGateMath.BlockReason.NEED_POEM_BOTH -> R.string.checkin_need_listen_poem_both
+            CheckInListenGateMath.BlockReason.NEED_POEM_READ -> R.string.checkin_need_listen_poem_read
+            CheckInListenGateMath.BlockReason.NEED_POEM_STORY -> R.string.checkin_need_listen_poem_story
+            else -> R.string.checkin_need_listen_word
+        }
+        Toast.makeText(this, getString(msgRes), Toast.LENGTH_SHORT).show()
+        when (listenGate.nextRequiredSlot()) {
+            CheckInListenGateMath.AudioSlot.STORY -> b.btnWordStory.requestFocus()
+            else -> b.btnWordAudio.requestFocus()
+        }
+        return false
+    }
+
+    private fun onTtsFinished(utteranceId: String?) {
+        if (utteranceId == null || utteranceId != activeTtsUtteranceId) return
+        activeTtsUtteranceId = null
+        onAudioSlotFinished(activePlayCardId, activePlaySlot, activePlaySeq)
+    }
+
+    private fun onAudioSlotFinished(
+        cardId: String,
+        slot: CheckInListenGateMath.AudioSlot,
+        seq: Int
+    ) {
+        if (isFinishing || isDestroyed) return
+        if (seq == 0 || seq != audioReqSeq) return
+        val card = currentCard() ?: return
+        if (LearningMath.cardId(card) != cardId) return
+
+        val wasCanAnswer = listenGate.canAnswer
+        when (slot) {
+            CheckInListenGateMath.AudioSlot.READ -> heardReadCardIds.add(cardId)
+            CheckInListenGateMath.AudioSlot.STORY -> heardStoryCardIds.add(cardId)
+        }
+        listenGate = listenGate.markDone(slot)
+        refreshListenGateUi(card)
+
+        if (!wasCanAnswer && listenGate.canAnswer) {
+            b.btnWordKnow.post { b.btnWordKnow.requestFocus() }
+        } else if (!listenGate.canAnswer) {
+            when (listenGate.nextRequiredSlot()) {
+                CheckInListenGateMath.AudioSlot.STORY -> b.btnWordStory.post { b.btnWordStory.requestFocus() }
+                CheckInListenGateMath.AudioSlot.READ -> b.btnWordAudio.post { b.btnWordAudio.requestFocus() }
+                null -> Unit
+            }
+        }
     }
 
     private fun goPrev() {
@@ -450,12 +652,22 @@ class WordCheckInActivity : AppCompatActivity() {
         val dlg = AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
             .setTitle(
                 getString(
-                    if (isHanziMode) R.string.hanzi_graduate_confirm_title else R.string.word_graduate_confirm_title,
+                    when {
+                        isPinyinMode -> R.string.pinyin_graduate_confirm_title
+                        isHanziMode -> R.string.hanzi_graduate_confirm_title
+                        else -> R.string.word_graduate_confirm_title
+                    },
                     card.title
                 )
             )
             .setMessage(
-                getString(if (isHanziMode) R.string.hanzi_graduate_confirm_msg else R.string.word_graduate_confirm_msg)
+                getString(
+                    when {
+                        isPinyinMode -> R.string.pinyin_graduate_confirm_msg
+                        isHanziMode -> R.string.hanzi_graduate_confirm_msg
+                        else -> R.string.word_graduate_confirm_msg
+                    }
+                )
             )
             .setPositiveButton(getString(R.string.word_graduate_confirm_ok)) { _, _ ->
                 answerCurrent(WordCheckInMath.Action.GRADUATE)
@@ -528,32 +740,15 @@ class WordCheckInActivity : AppCompatActivity() {
     }
 
     private fun loadBitmap(path: String): android.graphics.Bitmap? {
-        try {
+        return try {
             if (path.startsWith("asset:")) {
                 val rel = path.removePrefix("asset:")
                 assets.open(rel).use { return BitmapFactory.decodeStream(it) }
             }
-            // 优先命中与锁屏共用的本机图片磁盘缓存
-            val diskDir = File(cacheDir, "card_images")
-            val hash = RemoteCommand.sha256Hex(path.toByteArray(Charsets.UTF_8)).take(24)
-            val diskFile = File(diskDir, "$hash.img")
-            if (diskFile.exists() && diskFile.length() > 0L) {
-                val cachedBytes = diskFile.readBytes()
-                val bmp = BitmapFactory.decodeByteArray(cachedBytes, 0, cachedBytes.size)
-                if (bmp != null) return bmp
-            }
-            val cfg = Store.nas() ?: return null
-            val (share, relPath) = splitShareAndPath(path)
-            val bytes = Smb.readAllIsolated(cfg, share, relPath, 12_000)
-            if (bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024) {
-                try {
-                    diskDir.mkdirs()
-                    diskFile.writeBytes(bytes)
-                } catch (_: Exception) {}
-            }
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val bytes = CardMediaCache.fetchImageBytes(this, path) ?: return null
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         } catch (_: Exception) {
-            return null
+            null
         }
     }
 
@@ -570,9 +765,24 @@ class WordCheckInActivity : AppCompatActivity() {
             .build()
             .also { p ->
                 p.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED) {
+                            onAudioSlotFinished(activePlayCardId, activePlaySlot, activePlaySeq)
+                        }
+                    }
+
                     override fun onPlayerError(error: PlaybackException) {
-                        if (!isFinishing && !isDestroyed && activeSpeakFallbackText.isNotBlank()) {
-                            speakTts(activeSpeakFallbackText, activeSpeakFallbackLocale)
+                        if (isFinishing || isDestroyed) return
+                        if (activeSpeakFallbackText.isNotBlank()) {
+                            speakTts(
+                                activeSpeakFallbackText,
+                                activeSpeakFallbackLocale,
+                                activePlaySeq,
+                                activePlayCardId,
+                                activePlaySlot
+                            )
+                        } else {
+                            onAudioSlotFinished(activePlayCardId, activePlaySlot, activePlaySeq)
                         }
                     }
                 })
@@ -581,9 +791,6 @@ class WordCheckInActivity : AppCompatActivity() {
     }
 
     private fun playWordAudio(card: LearningCard) {
-        val seq = ++audioReqSeq
-        stopPlayback()
-        val audioPath = card.audio?.trim().orEmpty()
         val speakLocale = if (card.type == CardType.WORD) Locale.US else Locale.CHINA
         val speakText = card.ttsText.ifBlank {
             if (card.type == CardType.POEM) {
@@ -596,20 +803,48 @@ class WordCheckInActivity : AppCompatActivity() {
                 card.title
             }
         }
+        playAudioSource(card, card.audio, speakText, speakLocale, CheckInListenGateMath.AudioSlot.READ)
+    }
+
+    private fun playStoryAudio(card: LearningCard) {
+        val storyPath = card.storyAudio?.trim().orEmpty()
+        if (storyPath.isBlank()) {
+            Toast.makeText(this, getString(R.string.poem_no_story), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val fallback = card.note.ifBlank { card.title }
+        playAudioSource(card, storyPath, fallback, Locale.CHINA, CheckInListenGateMath.AudioSlot.STORY)
+    }
+
+    private fun playAudioSource(
+        card: LearningCard,
+        rawAudio: String?,
+        speakText: String,
+        speakLocale: Locale,
+        slot: CheckInListenGateMath.AudioSlot
+    ) {
+        val seq = ++audioReqSeq
+        val expectedId = LearningMath.cardId(card)
+        activePlaySeq = seq
+        activePlayCardId = expectedId
+        activePlaySlot = slot
+        activeTtsUtteranceId = null
+        clearPendingSpeak()
+        stopPlayback()
+        val audioPath = rawAudio?.trim().orEmpty()
         activeSpeakFallbackText = speakText
         activeSpeakFallbackLocale = speakLocale
         if (audioPath.isBlank()) {
-            speakTts(speakText, speakLocale)
+            speakTts(speakText, speakLocale, seq, expectedId, slot)
             return
         }
-        val expectedId = LearningMath.cardId(card)
         ioPool.execute {
             val localSource = fetchAudioToCache(audioPath)
             val dataSource = localSource ?: buildGatewayAudioUrl(audioPath)
             if (dataSource == null) {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed && seq == audioReqSeq) {
-                        speakTts(speakText, speakLocale)
+                        speakTts(speakText, speakLocale, seq, expectedId, slot)
                     }
                 }
                 return@execute
@@ -629,32 +864,14 @@ class WordCheckInActivity : AppCompatActivity() {
                     p.prepare()
                     p.playWhenReady = true
                 } catch (_: Exception) {
-                    speakTts(speakText, speakLocale)
+                    speakTts(speakText, speakLocale, seq, expectedId, slot)
                 }
             }
         }
     }
 
-    private fun fetchAudioToCache(audioPath: String): String? {
-        if (audioPath.startsWith("http://") || audioPath.startsWith("https://")) return audioPath
-        val cfg = Store.nas() ?: return null
-        val cacheDirAudio = File(cacheDir, "card_audio")
-        val ext = audioPath.substringAfterLast('.', "mp3").lowercase().takeIf { it.length in 2..5 } ?: "mp3"
-        val hash = RemoteCommand.sha256Hex(audioPath.toByteArray(Charsets.UTF_8)).take(24)
-        val cachedF = File(cacheDirAudio, "$hash.$ext")
-        if (cachedF.exists() && cachedF.length() > 0L) return cachedF.absolutePath
-        return try {
-            val (share, relPath) = splitShareAndPath(audioPath)
-            val bytes = Smb.readAllIsolated(cfg, share, relPath, 15_000)
-            if (bytes.isNotEmpty()) {
-                cacheDirAudio.mkdirs()
-                cachedF.writeBytes(bytes)
-                cachedF.absolutePath
-            } else null
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private fun fetchAudioToCache(audioPath: String): String? =
+        CardMediaCache.fetchAudioPath(this, audioPath)
 
     private fun buildGatewayAudioUrl(rawPath: String): String? {
         val cfg = Store.nas() ?: return null
@@ -665,18 +882,36 @@ class WordCheckInActivity : AppCompatActivity() {
         return "http://${cfg.host}:${cfg.gatewayPort}/stream/$encShare/$encPath"
     }
 
-    private fun speakTts(text: String, locale: Locale = if (isHanziMode) Locale.CHINA else Locale.US) {
-        if (text.isBlank()) return
+    private fun speakTts(
+        text: String,
+        locale: Locale = if (isHanziMode || isPinyinMode) Locale.CHINA else Locale.US,
+        seq: Int = activePlaySeq,
+        cardId: String = activePlayCardId,
+        slot: CheckInListenGateMath.AudioSlot = activePlaySlot
+    ) {
+        if (text.isBlank() || ttsInitFailed) {
+            onAudioSlotFinished(cardId, slot, seq)
+            return
+        }
         if (!ttsReady) {
             pendingSpeakText = text
             pendingSpeakLocale = locale
+            pendingSpeakSeq = seq
+            pendingSpeakCardId = cardId
+            pendingSpeakSlot = slot
             return
         }
         if (currentTtsLocale != locale) {
             tts?.setLanguage(locale)
             currentTtsLocale = locale
         }
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "word_speak")
+        val uttId = "word_speak_$seq"
+        activeTtsUtteranceId = uttId
+        val res = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, uttId) ?: TextToSpeech.ERROR
+        if (res == TextToSpeech.ERROR) {
+            activeTtsUtteranceId = null
+            onAudioSlotFinished(cardId, slot, seq)
+        }
     }
 
     /**
@@ -709,6 +944,9 @@ class WordCheckInActivity : AppCompatActivity() {
             }
         } else {
             val stayingSingle = reviewState.remainingIds.size <= 1
+            // 点「再练一遍」后要求重新听完音频再作答
+            heardReadCardIds.remove(cid)
+            heardStoryCardIds.remove(cid)
             reviewState = WordCheckInMath.stepReviewQueue(reviewState, recognized = false)
             Toast.makeText(
                 this,
@@ -722,8 +960,7 @@ class WordCheckInActivity : AppCompatActivity() {
 
     private fun showReviewSummary() {
         releasePlayer()
-        pendingSpeakText = null
-        pendingSpeakLocale = null
+        clearPendingSpeak()
         b.tvSummaryTitle.text = getString(R.string.review_summary_title)
         b.tvSummaryStats.text = getString(
             R.string.review_summary_stats,
@@ -747,7 +984,11 @@ class WordCheckInActivity : AppCompatActivity() {
         Extras.restoreWordMemory(cid, prevSnapshot)
         Extras.recordWordMemory(cid, action, dayKey)
         sessionChoices[cid] = action
-        if (isHanziMode) {
+        if (isPinyinMode) {
+            Extras.markPinyinAnswered(cid, dayKey)
+            DailyLogStore.recordPinyinAnswer(dayKey, cid, card.title, action)
+            StateBackup.nudge("pinyin_checkin")
+        } else if (isHanziMode) {
             Extras.markHanziAnswered(cid, dayKey)
             DailyLogStore.recordHanziAnswer(dayKey, cid, card.title, action)
             StateBackup.nudge("hanzi_checkin")
@@ -769,7 +1010,11 @@ class WordCheckInActivity : AppCompatActivity() {
         releasePlayer()
         val now = ClockGuard.now()
         val dayKey = ClockGuard.day(now)
-        if (isHanziMode) {
+        if (isPinyinMode) {
+            Extras.markPinyinCheckIn(now)
+            DailyLogStore.recordPinyinDone(dayKey)
+            StateBackup.exportAsync("pinyin_checkin_done") {}
+        } else if (isHanziMode) {
             Extras.markHanziCheckIn(now)
             DailyLogStore.recordHanziDone(dayKey)
             StateBackup.exportAsync("hanzi_checkin_done") {}
@@ -783,12 +1028,24 @@ class WordCheckInActivity : AppCompatActivity() {
         }
         val unknownCnt = sessionChoices.values.count { it == WordCheckInMath.Action.UNKNOWN }
         b.tvSummaryStats.text = getString(
-            if (isHanziMode) R.string.hanzi_summary_stats else R.string.word_summary_stats,
+            when {
+                isPinyinMode -> R.string.pinyin_summary_stats
+                isHanziMode -> R.string.hanzi_summary_stats
+                else -> R.string.word_summary_stats
+            },
             queue.size, knowCnt, unknownCnt
         )
         b.tvSummaryStreak.text = getString(
-            if (isHanziMode) R.string.hanzi_summary_streak else R.string.word_summary_streak,
-            if (isHanziMode) Extras.hanziStreak(now) else Extras.wordStreak(now)
+            when {
+                isPinyinMode -> R.string.pinyin_summary_streak
+                isHanziMode -> R.string.hanzi_summary_streak
+                else -> R.string.word_summary_streak
+            },
+            when {
+                isPinyinMode -> Extras.pinyinStreak(now)
+                isHanziMode -> Extras.hanziStreak(now)
+                else -> Extras.wordStreak(now)
+            }
         )
         b.studyContainer.visibility = View.GONE
         b.summaryCard.visibility = View.VISIBLE
@@ -798,6 +1055,9 @@ class WordCheckInActivity : AppCompatActivity() {
     private fun stopPlayback() {
         try {
             exoPlayer?.stop()
+        } catch (_: Exception) {}
+        try {
+            tts?.stop()
         } catch (_: Exception) {}
     }
 

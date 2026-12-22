@@ -26,6 +26,7 @@ class SectionsAdapter(
     private var skipGate: Boolean = false,
     private val onWordCheckInClick: () -> Unit,
     private val onHanziCheckInClick: () -> Unit,
+    private val onPinyinCheckInClick: () -> Unit,
     private val onPoemCheckInClick: () -> Unit,
     private val onItemClick: (Section, Item) -> Unit,
     private val onItemFocus: ((Section, Item) -> Unit)? = null,
@@ -86,6 +87,20 @@ class SectionsAdapter(
         return doneCnt to queue.size
     }
 
+    /** 今日拼音打卡是否开启（features.pinyinCheckIn） */
+    fun pinyinEnabled(): Boolean = Extras.feature("pinyinCheckIn")
+
+    /** 今日拼音打卡进度 (已完成数, 总数) */
+    fun pinyinProgressToday(): Pair<Int, Int> {
+        if (!pinyinEnabled()) return 0 to 0
+        val dayKey = ClockGuard.day()
+        val allPinyin = LearningLibrary.loadPinyinCards(Extras.learning())
+        val queue = Extras.ensureTodayPinyinQueue(allPinyin, WordCheckInMath.DEFAULT_DAILY_PINYIN_COUNT, dayKey)
+        val answered = Extras.pinyinAnswered(dayKey)
+        val doneCnt = queue.count { it in answered }
+        return doneCnt to queue.size
+    }
+
     /** 今日古诗打卡进度 (已完成数, 总数) */
     fun poemProgressToday(): Pair<Int, Int> {
         val dayKey = ClockGuard.day()
@@ -108,7 +123,14 @@ class SectionsAdapter(
         return Extras.isHanziDoneToday(allHanzi, WordCheckInMath.DEFAULT_DAILY_COUNT, ClockGuard.day())
     }
 
-    /** 今日古诗打卡是否已完成（四重并列门禁） */
+    /** 今日拼音打卡是否已完成（五重并列门禁；关闭开关时默认放行） */
+    fun pinyinDoneToday(): Boolean {
+        if (!pinyinEnabled()) return true
+        val allPinyin = LearningLibrary.loadPinyinCards(Extras.learning())
+        return Extras.isPinyinDoneToday(allPinyin, WordCheckInMath.DEFAULT_DAILY_PINYIN_COUNT, ClockGuard.day())
+    }
+
+    /** 今日古诗打卡是否已完成（并列门禁） */
     fun poemDoneToday(): Boolean {
         val allPoems = LearningLibrary.loadPoemCards(Extras.learning())
         return Extras.isPoemDoneToday(allPoems, WordCheckInMath.DEFAULT_DAILY_POEM_COUNT, ClockGuard.day())
@@ -116,27 +138,34 @@ class SectionsAdapter(
 
     /** 未解锁时的打卡缺项提示（供分区徽章与点击提示共用） */
     fun missingCheckInHint(): String {
-        val missing = ArrayList<String>(3)
-        if (!wordDoneToday()) missing.add(ctx.getString(R.string.checkin_name_word))
-        if (!hanziDoneToday()) missing.add(ctx.getString(R.string.checkin_name_hanzi))
-        if (!poemDoneToday()) missing.add(ctx.getString(R.string.checkin_name_poem))
+        val missing = ArrayList<String>(4)
+        val needWord = !wordDoneToday()
+        val needHanzi = !hanziDoneToday()
+        val needPinyin = pinyinEnabled() && !pinyinDoneToday()
+        val needPoem = !poemDoneToday()
+        if (needWord) missing.add(ctx.getString(R.string.checkin_name_word))
+        if (needHanzi) missing.add(ctx.getString(R.string.checkin_name_hanzi))
+        if (needPinyin) missing.add(ctx.getString(R.string.checkin_name_pinyin))
+        if (needPoem) missing.add(ctx.getString(R.string.checkin_name_poem))
         return when {
             missing.isEmpty() -> ctx.getString(R.string.word_need_checkin)
             missing.size == 1 -> when {
-                !wordDoneToday() -> ctx.getString(R.string.word_need_checkin)
-                !hanziDoneToday() -> ctx.getString(R.string.hanzi_need_checkin)
+                needWord -> ctx.getString(R.string.word_need_checkin)
+                needHanzi -> ctx.getString(R.string.hanzi_need_checkin)
+                needPinyin -> ctx.getString(R.string.pinyin_need_checkin)
                 else -> ctx.getString(R.string.poem_need_checkin)
             }
             else -> ctx.getString(R.string.checkin_need_list, missing.joinToString("、"))
         }
     }
 
-    /** 某个分区是否已解锁（视频必看 + 每日英语 + 每日汉字 + 每日古诗 四重并列门禁） */
+    /** 某个分区是否已解锁（视频必看 + 每日英语 + 每日汉字 + [可选]每日拼音 + 每日古诗 并列门禁） */
     fun isUnlocked(section: Section): Boolean {
         if (skipGate) return true
         val req = section.requires ?: return true
         val gate = playlist.sections.firstOrNull { it.key == req } ?: return true
         val videoDone = gate.items.isNotEmpty() && gate.items.all { Store.isDoneToday(it.key()) }
+        val pyOn = pinyinEnabled()
         return WordCheckInMath.canUnlockDailyGate(
             hasVideoGate = true,
             videoGateDone = videoDone,
@@ -145,7 +174,9 @@ class SectionsAdapter(
             hanziCheckInEnabled = true,
             hanziDoneToday = hanziDoneToday(),
             poemCheckInEnabled = true,
-            poemDoneToday = poemDoneToday()
+            poemDoneToday = poemDoneToday(),
+            pinyinCheckInEnabled = pyOn,
+            pinyinDoneToday = if (pyOn) pinyinDoneToday() else true
         )
     }
 
@@ -186,6 +217,8 @@ class SectionsAdapter(
         val wordStatus: TextView = v.findViewById(R.id.tvWordEntryStatus)
         val hanziCard: View = v.findViewById(R.id.cardHanziCheckIn)
         val hanziStatus: TextView = v.findViewById(R.id.tvHanziEntryStatus)
+        val pinyinCard: View = v.findViewById(R.id.cardPinyinCheckIn)
+        val pinyinStatus: TextView = v.findViewById(R.id.tvPinyinEntryStatus)
         val poemCard: View = v.findViewById(R.id.cardPoemCheckIn)
         val poemStatus: TextView = v.findViewById(R.id.tvPoemEntryStatus)
     }
@@ -310,7 +343,31 @@ class SectionsAdapter(
                 .setDuration(120).start()
         }
 
-        // 右卡：每日古诗打卡
+        // 卡 3：每日拼音打卡（受 features.pinyinCheckIn 开关控制）
+        if (pinyinEnabled()) {
+            holder.pinyinCard.visibility = View.VISIBLE
+            val allPinyin = LearningLibrary.loadPinyinCards(Extras.learning())
+            val pyQueue = Extras.ensureTodayPinyinQueue(allPinyin, WordCheckInMath.DEFAULT_DAILY_PINYIN_COUNT, dayKey)
+            val pyAnswered = Extras.pinyinAnswered(dayKey)
+            val pyDoneCount = pyQueue.count { it in pyAnswered }
+            val pyTotal = pyQueue.size
+            if (pyTotal == 0 || pyDoneCount >= pyTotal) {
+                holder.pinyinStatus.text = ctx.getString(R.string.pinyin_entry_done, Extras.pinyinStreak())
+                holder.pinyinStatus.setTextColor(ctx.getColor(R.color.done_green))
+            } else {
+                holder.pinyinStatus.text = ctx.getString(R.string.pinyin_entry_progress, pyDoneCount, pyTotal)
+                holder.pinyinStatus.setTextColor(ctx.getColor(R.color.accent))
+            }
+            holder.pinyinCard.setOnClickListener { onPinyinCheckInClick() }
+            holder.pinyinCard.setOnFocusChangeListener { v, has ->
+                v.animate().scaleX(if (has) 1.02f else 1f).scaleY(if (has) 1.03f else 1f)
+                    .setDuration(120).start()
+            }
+        } else {
+            holder.pinyinCard.visibility = View.GONE
+        }
+
+        // 卡 4：每日古诗打卡
         val allPoems = LearningLibrary.loadPoemCards(Extras.learning())
         val pQueue = Extras.ensureTodayPoemQueue(allPoems, WordCheckInMath.DEFAULT_DAILY_POEM_COUNT, dayKey)
         val pAnswered = Extras.poemAnswered(dayKey)

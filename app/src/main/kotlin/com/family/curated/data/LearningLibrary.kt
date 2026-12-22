@@ -17,8 +17,9 @@ object LearningLibrary {
     val words = BuiltinWords.all
     val arts = BuiltinArts.all
     val texts = BuiltinTexts.all
+    val pinyin = BuiltinPinyin.all
 
-    val all: List<LearningCard> = poems + words + arts + texts
+    val all: List<LearningCard> = poems + words + arts + texts + pinyin
 
     fun countByType(): Map<CardType, Int> =
         CardType.values().associateWith { t -> all.count { it.type == t } }
@@ -81,6 +82,15 @@ object LearningLibrary {
     }
 
     /**
+     * 读取每日拼音打卡题库：优先使用 tv.json 的 learning.custom 中的拼音卡，
+     * 未配置时兜底内置 63 张一年级标准拼音卡。
+     */
+    fun loadPinyinCards(learning: Learning): List<LearningCard> {
+        val customPinyin = learning.custom.filter { it.type == CardType.PINYIN }
+        return if (customPinyin.isNotEmpty()) customPinyin else pinyin
+    }
+
+    /**
      * 汇总所有可用学习卡片索引（在线/自定义优先，兼顾内置词库兜底），供巩固模式按 ID 还原完整卡片。
      */
     fun buildCardLookup(learning: Learning, onlineJsonText: String?): Map<String, LearningCard> {
@@ -95,6 +105,8 @@ object LearningLibrary {
         putAll(words)
         putAll(loadHanziCards(learning))
         putAll(texts)
+        putAll(loadPinyinCards(learning))
+        putAll(pinyin)
         putAll(loadPoemCards(learning))
         putAll(poems)
         putAll(learning.custom.filter { it.type == CardType.ART })

@@ -11,7 +11,8 @@ enum class CardType(val key: String, val label: String) {
     POEM("poem", "唐诗"),
     WORD("word", "英语单词"),
     ART("art", "名画"),
-    TEXT("text", "识字 · 短句");
+    TEXT("text", "识字 · 短句"),
+    PINYIN("pinyin", BuiltinPinyin.TYPE_LABEL);
 
     companion object {
         fun of(k: String?): CardType = values().firstOrNull { it.key == k } ?: TEXT

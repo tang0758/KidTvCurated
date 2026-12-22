@@ -181,8 +181,8 @@
                     <View
                         android:layout_width="1dp"
                         android:layout_height="14dp"
-                        android:layout_marginStart="12dp"
-                        android:layout_marginEnd="12dp"
+                        android:layout_marginStart="9dp"
+                        android:layout_marginEnd="9dp"
                         android:background="#263042" />
                 </LinearLayout>
 
@@ -229,8 +229,8 @@
                     <View
                         android:layout_width="1dp"
                         android:layout_height="14dp"
-                        android:layout_marginStart="12dp"
-                        android:layout_marginEnd="12dp"
+                        android:layout_marginStart="9dp"
+                        android:layout_marginEnd="9dp"
                         android:background="#263042" />
                 </LinearLayout>
 
@@ -276,8 +276,55 @@
                     <View
                         android:layout_width="1dp"
                         android:layout_height="14dp"
-                        android:layout_marginStart="12dp"
-                        android:layout_marginEnd="12dp"
+                        android:layout_marginStart="9dp"
+                        android:layout_marginEnd="9dp"
+                        android:background="#263042" />
+                </LinearLayout>
+
+                <!-- 拼音打卡（RQ-016） -->
+                <LinearLayout
+                    android:id="@+id/chipPinyin"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/icPinyin"
+                        android:layout_width="28dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/ic_stat_badge_bg"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:text="@string/home_stat_pinyin_icon"
+                        android:textColor="#5EEAD4"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:singleLine="true"
+                        android:text="@string/home_stat_pinyin_label"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/tvStatPinyin"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:singleLine="true"
+                        android:textColor="#5EEAD4"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="9dp"
+                        android:layout_marginEnd="9dp"
                         android:background="#263042" />
                 </LinearLayout>
 
@@ -323,8 +370,8 @@
                     <View
                         android:layout_width="1dp"
                         android:layout_height="14dp"
-                        android:layout_marginStart="12dp"
-                        android:layout_marginEnd="12dp"
+                        android:layout_marginStart="9dp"
+                        android:layout_marginEnd="9dp"
                         android:background="#263042" />
                 </LinearLayout>
 

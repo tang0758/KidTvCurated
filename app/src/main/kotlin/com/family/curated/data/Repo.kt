@@ -119,7 +119,9 @@ object Repo {
         allowAutoCacheHit: Boolean = true
     ): LoadResult {
         Store.migrateLegacyKeys(parsed)
+        val playlistChanged = Store.cachedPlaylist != null && text != Store.cachedPlaylist
         Store.cachedPlaylist = text
+        if (playlistChanged) CardMediaCache.onJsonVersionChanged("tv.json")
         Store.lastSync = System.currentTimeMillis()
         Store.saveNas(cfg)
         if (parsed.nas != null && parsed.nas.host.isNotBlank()) Store.saveNas(parsed.nas)
@@ -137,7 +139,9 @@ object Repo {
             val bytes = Smb.readAllIsolated(cfg, share, "curated/learning.json")
             val text = String(bytes, Charsets.UTF_8).trimStart('\uFEFF')
             if (text.isNotBlank() && text != Store.cachedLearningJson) {
+                val hadPrev = Store.cachedLearningJson != null
                 Store.cachedLearningJson = text
+                if (hadPrev) CardMediaCache.onJsonVersionChanged("learning.json")
                 true
             } else {
                 false

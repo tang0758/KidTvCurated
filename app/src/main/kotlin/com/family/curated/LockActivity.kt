@@ -430,6 +430,7 @@ class LockActivity : AppCompatActivity() {
         b.tvCardTitle.text = c.title
         b.tvCardTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, when (c.type) {
             CardType.WORD -> 56f
+            CardType.PINYIN -> 68f
             CardType.TEXT -> when {
                 c.title.length <= 1 -> 76f
                 c.title.length <= 4 -> 50f
@@ -722,53 +723,15 @@ class LockActivity : AppCompatActivity() {
             return
         }
 
-        // 从 NAS SMB 拉取音频并缓存到 cacheDir/card_audio/，避免每次按 OK 重复走网络
+        // 统一走 CardMediaCache：5 分钟内直命中本机缓存，超时/重载后自动校验 NAS mtime 与大小，同名覆盖自动刷新
         val cfg = Store.nas()
-        if (cfg == null) {
-            Toast.makeText(this, getString(R.string.lock_no_audio), Toast.LENGTH_SHORT).show()
-            return
-        }
-        val cacheDirAudio = java.io.File(cacheDir, "card_audio")
-        val ext = audioPath.substringAfterLast('.', "mp3").lowercase().takeIf { it.length in 2..5 } ?: "mp3"
-        val hash = RemoteCommand.sha256Hex(audioPath.toByteArray(Charsets.UTF_8)).take(24)
-        val cachedF = java.io.File(cacheDirAudio, "$hash.$ext")
-        if (cachedF.exists() && cachedF.length() > 0) {
-            startCardMediaPlayer(cachedF.absolutePath, isAsync = false)
-            return
-        }
-
         Thread({
-            val bytes = try {
-                val raw = audioPath.removePrefix("smb:").trim()
-                val colon = raw.indexOf(':')
-                val explicitShare = if (colon > 0) raw.substring(0, colon).trim() else ""
-                val relPath = (if (colon > 0) raw.substring(colon + 1) else raw).trimStart('/')
-                if (explicitShare.isNotEmpty()) {
-                    Smb.readAllIsolated(cfg, explicitShare, relPath, 15_000)
-                } else {
-                    val primary = Store.playlistShare ?: Store.DEFAULT_PLAYLIST_SHARE
-                    try {
-                        Smb.readAllIsolated(cfg, primary, relPath, 15_000)
-                    } catch (_: Exception) {
-                        if (cfg.share.isNotBlank() && cfg.share != primary) {
-                            Smb.readAllIsolated(cfg, cfg.share, relPath, 15_000)
-                        } else null
-                    }
-                }
-            } catch (_: Exception) {
-                null
-            }
-            if (bytes != null && bytes.isNotEmpty()) {
-                try {
-                    cacheDirAudio.mkdirs()
-                    cachedF.writeBytes(bytes)
-                } catch (_: Exception) {
-                }
-            }
+            val localSource = com.family.curated.data.CardMediaCache.fetchAudioPath(this, audioPath, cfg)
             runOnUiThread {
                 if (isFinishing || isDestroyed || seq != audioReqSeq) return@runOnUiThread
-                if (cachedF.exists() && cachedF.length() > 0) {
-                    startCardMediaPlayer(cachedF.absolutePath, isAsync = false)
+                if (!localSource.isNullOrBlank()) {
+                    val isRemote = localSource.startsWith("http://") || localSource.startsWith("https://")
+                    startCardMediaPlayer(localSource, isAsync = isRemote)
                 } else {
                     Toast.makeText(this, getString(R.string.lock_no_audio), Toast.LENGTH_SHORT).show()
                 }

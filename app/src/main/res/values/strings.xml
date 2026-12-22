@@ -305,7 +305,7 @@
     <string name="word_summary_stats">今天学完 %1$d 个单词 · 认识 %2$d 个 · 重点复习 %3$d 个</string>
     <string name="word_summary_streak">🔥 已连续坚持 %1$d 天</string>
     <string name="word_summary_go_home">去挑动画片 ›</string>
-    <string name="word_hint_keys">点击「看图」可看图片提示 · 选「认识」满4次后自动不再显示，或点「不再显示」</string>
+    <string name="word_hint_keys">请先点「🔊 读音」听完后再选择 · 点击「看图」可看图片提示 · 选「认识」满4次后自动不再显示</string>
     <string name="word_no_image">这个单词暂无配图</string>
     <string name="word_done_toast">太棒了！今日 %1$d 个单词打卡完成！</string>
     <string name="word_empty_toast">暂无单词可打卡，已自动解锁</string>
@@ -473,7 +473,7 @@
     <string name="poem_btn_story">📖 听故事</string>
     <string name="poem_btn_know">💗 会背了</string>
     <string name="poem_btn_unknown">💔 还要练</string>
-    <string name="poem_hint_keys">可反复点「朗读 / 听故事」跟读 · 选「会背了」满 4 次自动不再显示</string>
+    <string name="poem_hint_keys">请先听完「🔊 朗读」和「📖 听故事」后再选择 · 选「会背了」满 4 次自动不再显示</string>
     <string name="poem_graduate_confirm_title">确认熟记《%1$s》？</string>
     <string name="poem_graduate_confirm_msg">选「不再显示」后，这首古诗以后不会再出现在每日打卡里。</string>
     <string name="poem_summary_title">🎉 今日古诗打卡完成！</string>
@@ -506,6 +506,20 @@
     <string name="player_hint_progress">左右 快退/快进 6s（长按 25s）· 上 暂停 · 下 倍速/画面</string>
     <string name="player_hint_progress_locked">左 回看 6s（长按 25s，必看禁快进）· 上 暂停 · 下 倍速/画面</string>
     <string name="player_hint_options">左右 选倍速/画面 · 确认 切换 · 上 回进度条</string>
+    <string name="player_hint_options_audio">左右 选倍速/画面/音轨 · 确认 切换 · 上 回进度条</string>
+    <string name="player_audio_label">音轨 %1$s</string>
+    <string name="player_audio_switched">已切换音轨：%1$s（%2$d/%3$d）</string>
+    <string name="player_audio_single_toast">当前视频只有一条音轨</string>
+    <string name="player_audio_fallback_prefix">音轨</string>
+    <string name="player_audio_lang_mandarin">国语</string>
+    <string name="player_audio_lang_cantonese">粤语</string>
+    <string name="player_audio_lang_chinese">中文</string>
+    <string name="player_audio_lang_english">英语</string>
+    <string name="player_audio_lang_japanese">日语</string>
+    <string name="player_audio_lang_korean">韩语</string>
+    <string name="player_audio_lang_french">法语</string>
+    <string name="player_audio_lang_spanish">西语</string>
+    <string name="player_audio_lang_german">德语</string>
     <string name="player_seek_preview_fwd">⏩ %1$s / %2$s</string>
     <string name="player_seek_preview_back">⏪ %1$s / %2$s</string>
     <string name="player_center_pause_icon">▶</string>
@@ -524,7 +538,7 @@
     <string name="review_stage_default">📝 巩固练习</string>
     <string name="review_btn_know">💗 这次认识了</string>
     <string name="review_btn_again">🔁 再练一遍</string>
-    <string name="review_hint_keys">点「这次认识了」过关（明日再抽检确认）· 点「再练一遍」排回队尾继续练 · 按返回可随时退出</string>
+    <string name="review_hint_keys">请先听完读音后再选择（古诗需听完朗读和听故事）· 点「再练一遍」排回队尾继续练</string>
     <string name="review_requeued_toast">「%1$s」已排到队尾，稍后再考一遍</string>
     <string name="review_single_retry_toast">再跟着读两遍，记住了点「这次认识了」</string>
     <string name="review_empty_toast">暂无需要巩固的卡片</string>
@@ -623,4 +637,43 @@
     <string name="set_family_board_pair_working">正在配对家庭看板…</string>
     <string name="set_family_board_pair_ok">电视配对成功，已自动保存访问码</string>
     <string name="set_family_board_pair_fail">配对失败：%1$s</string>
+
+    <!-- ==================== RQ-016 每日拼音打卡 ==================== -->
+    <string name="pinyin_entry_title">每日拼音打卡</string>
+    <string name="pinyin_entry_short">拼音打卡</string>
+    <string name="word_entry_short">英语打卡</string>
+    <string name="hanzi_entry_short">汉字打卡</string>
+    <string name="poem_entry_short">古诗打卡</string>
+    <string name="pinyin_entry_progress">已完成 %1$d / %2$d 个</string>
+    <string name="pinyin_entry_done">已完成 · 连续 %1$d 天</string>
+    <string name="pinyin_checkin_progress">第 %1$d / %2$d 个</string>
+    <string name="pinyin_btn_prev">⬅ 上一个</string>
+    <string name="pinyin_hint_keys">请先点「🔊 读音」听完后再选择 · 看清四线三格占格 · 选「认识」满 4 次自动毕业</string>
+    <string name="pinyin_graduate_confirm_title">确认已熟记「%1$s」？</string>
+    <string name="pinyin_graduate_confirm_msg">选「不再显示」后，这个拼音以后不会再出现在每日打卡里。</string>
+    <string name="pinyin_summary_title">🎉 今日拼音打卡完成！</string>
+    <string name="pinyin_summary_stats">本轮共练 %1$d 个拼音 · 认识 %2$d 个 · 需巩固 %3$d 个</string>
+    <string name="pinyin_summary_streak">🔥 已连续拼音打卡 %1$d 天</string>
+    <string name="pinyin_empty_toast">暂无拼音可打卡，已自动解锁</string>
+    <string name="pinyin_need_checkin">还要完成今日拼音打卡</string>
+    <string name="checkin_name_pinyin">拼音</string>
+    <string name="home_stat_pinyin_label">拼音</string>
+    <string name="home_stat_pinyin_icon">拼</string>
+    <string name="review_title_pinyin">拼音巩固</string>
+    <string name="study_type_pinyin">拼音</string>
+    <string name="daily_log_sec_pinyin">🔤 拼音打卡（%1$d 个）</string>
+    <string name="daily_log_sec_pinyin_done">🔤 拼音打卡（%1$d 个 · 已完成）</string>
+    <string name="daily_log_btn_review_pinyin">💪 巩固不认识（%1$d 个）</string>
+    <string name="daily_log_btn_review_pinyin_done">✓ 已巩固 · 再练（%1$d 个）</string>
+    <string name="daily_log_meta_counts_v3">英 %1$d · 汉 %2$d · 拼 %3$d · 诗 %4$d · 视 %5$d · %6$d分</string>
+    <string name="set_pinyin_checkin">每日拼音打卡</string>
+    <string name="set_pinyin_checkin_on">首页显示拼音打卡入口并纳入每日必做门禁（每日 5 个）</string>
+    <string name="set_pinyin_checkin_off">已关闭：隐藏首页拼音打卡且不计入门禁</string>
+
+    <!-- ==================== 打卡/巩固先听后答门禁 ==================== -->
+    <string name="checkin_need_listen_word">请先点「🔊 读音」听完后再选择哦</string>
+    <string name="checkin_need_listen_poem_both">请先听完「🔊 朗读」和「📖 听故事」后再选择哦</string>
+    <string name="checkin_need_listen_poem_read">请先点「🔊 朗读」听完后再选择哦</string>
+    <string name="checkin_need_listen_poem_story">还要点「📖 听故事」听完才能选择哦</string>
+    <string name="checkin_btn_done_suffix">%1$s ✓</string>
 </resources>

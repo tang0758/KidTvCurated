@@ -80,6 +80,28 @@ object Store {
         get() = sp.getString("learning_json_cache", null)
         set(v) = sp.edit().putString("learning_json_cache", v).apply()
 
+    /** 学习卡片音图缓存版本号：仅在 tv.json / learning.json 变更或家长手动重载时递增 */
+    var mediaCacheEpoch: Long
+        get() = sp.getLong("media_cache_epoch", 1L).coerceAtLeast(1L)
+        set(v) = sp.edit().putLong("media_cache_epoch", v.coerceAtLeast(1L)).apply()
+
+    fun bumpMediaCacheEpoch(): Long {
+        val next = mediaCacheEpoch + 1L
+        mediaCacheEpoch = next
+        return next
+    }
+
+    /** 按剧集目录记忆双语视频首选音轨（例如 lang:en / lang:zh / idx:1） */
+    fun audioTrackPref(seriesKey: String): String {
+        if (seriesKey.isBlank()) return ""
+        return sp.getString("audio_pref_$seriesKey", "") ?: ""
+    }
+
+    fun setAudioTrackPref(seriesKey: String, prefToken: String) {
+        if (seriesKey.isBlank() || prefToken.isBlank()) return
+        sp.edit().putString("audio_pref_$seriesKey", prefToken).apply()
+    }
+
     /** 记住上次成功读取清单的时间，用于判断缓存是否过期 */
     var lastSync: Long
         get() = sp.getLong("last_sync", 0L)
